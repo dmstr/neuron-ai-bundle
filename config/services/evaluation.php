@@ -32,7 +32,7 @@ use Dmstr\NeuronAiBundle\Anonymous\SystemActor;
 use Dmstr\NeuronAiBundle\Chat\AgentRunner;
 use Dmstr\NeuronAiBundle\Chat\ChatService;
 use Dmstr\NeuronAiBundle\Controller\EvalQuestionExecuteController;
-use Dmstr\NeuronAiBundle\Conversation\ContextRetriever;
+use Dmstr\NeuronAiBundle\Conversation\ContextSourceInterface;
 use Dmstr\NeuronAiBundle\Conversation\ConversationTurnService;
 use Dmstr\NeuronAiBundle\Conversation\StreamingTurnService;
 use Dmstr\NeuronAiBundle\Evaluation\BatchRunner;
@@ -93,7 +93,7 @@ return static function (ContainerConfigurator $container): void {
     // system actor `system:neuron:eval`; in mode `retrieval` the turn's
     // search is repeated for the retrieval measurement, over the
     // collections and depth of VersionTurnMapper::retrievalScope() through
-    // ContextRetriever::pool() (both registered in agent.php and turn.php).
+    // ContextSourceInterface::pool() (both registered in agent.php and turn.php).
     $services->set(BatchRunner::class)
         ->args([
             service('doctrine.orm.entity_manager'),
@@ -103,7 +103,7 @@ return static function (ContainerConfigurator $container): void {
             service(SystemActor::class),
             service('clock'),
             service(VersionTurnMapper::class),
-            service(ContextRetriever::class),
+            service(ContextSourceInterface::class),
             service('logger')->nullOnInvalid(),
         ]);
 

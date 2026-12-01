@@ -93,7 +93,7 @@ final class StreamingTurnService
         private readonly TurnLock $lock,
         private readonly TurnRunner $runner,
         private readonly HistoryReconstructor $reconstructor,
-        private readonly ContextRetriever $contextRetriever,
+        private readonly ContextSourceInterface $contextRetriever,
         private readonly McpConnectionResolver $connectionResolver,
         private readonly McpToolFactory $toolFactory,
         private readonly StreamEventStore $eventStore,

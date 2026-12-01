@@ -9,8 +9,9 @@ namespace Dmstr\NeuronAiBundle\Agent;
 use Dmstr\ApiConfiguration\Entity\ApiConfiguration;
 use Dmstr\NeuronAiBundle\Agent\Rule\RuleSet;
 use Dmstr\NeuronAiBundle\Agent\Template\TemplateSet;
+use Dmstr\NeuronAiBundle\Conversation\ContextInstructions;
 use Dmstr\NeuronAiBundle\Conversation\ContextLimits;
-use Dmstr\NeuronAiBundle\Conversation\ContextRetriever;
+use Dmstr\NeuronAiBundle\Conversation\ContextSourceInterface;
 use Dmstr\NeuronAiBundle\Conversation\TurnTexts;
 use Dmstr\NeuronAiBundle\Entity\AgentVersion;
 use Dmstr\NeuronAiBundle\Entity\Refs\ProviderModel;
@@ -68,7 +69,7 @@ final readonly class TurnConfiguration
      * @param TurnTexts                 $texts          limit reasons and forced-close fallback of the turn, passed on as `TurnRequest::$texts`
      * @param bool                      $hybrid         keyword plus vector search over the collections, fused by weighted RRF ({@see RetrievalScope})
      * @param float                     $hybridWeight   keyword share of the fusion, 0..1
-     * @param ContextLimits|null        $contextLimits  cap and expansion budget of the context ({@see ContextRetriever::retrieve()}); null = the bundle cap, no expansion
+     * @param ContextLimits|null        $contextLimits  cap and expansion budget of the context ({@see ContextSourceInterface::retrieve()}); null = the bundle cap, no expansion
      * @param string                    $contextInstruction the instruction text in front of the context block, passed on as `TurnRequest::$contextInstruction`
      * @param bool                      $injectionGuard     run the prompt-injection guard before retrieval
      * @param bool                      $answerabilityCheck run the answerability check between retrieval and answer
@@ -100,7 +101,7 @@ final readonly class TurnConfiguration
         public bool $hybrid = false,
         public float $hybridWeight = 0.5,
         public ?ContextLimits $contextLimits = null,
-        public string $contextInstruction = ContextRetriever::LEGACY_INSTRUCTION,
+        public string $contextInstruction = ContextInstructions::LEGACY_INSTRUCTION,
         public bool $injectionGuard = false,
         public bool $answerabilityCheck = false,
         public int $answerabilityVotes = 1,

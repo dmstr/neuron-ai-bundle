@@ -10,7 +10,7 @@ use Dmstr\NeuronAiBundle\Agent\AgentVersionPinner;
 use Dmstr\NeuronAiBundle\Agent\RetrievalScope;
 use Dmstr\NeuronAiBundle\Agent\VersionTurnMapper;
 use Dmstr\NeuronAiBundle\Anonymous\SystemActor;
-use Dmstr\NeuronAiBundle\Conversation\ContextRetriever;
+use Dmstr\NeuronAiBundle\Conversation\ContextSourceInterface;
 use Dmstr\NeuronAiBundle\Conversation\ConversationStatus;
 use Dmstr\NeuronAiBundle\Conversation\ConversationTurnService;
 use Dmstr\NeuronAiBundle\Conversation\MessageStatus;
@@ -69,7 +69,7 @@ use Symfony\Component\Uid\Uuid;
  * 5. in mode {@see self::MODE_RETRIEVAL} the question's
  *    retrieval is measured after the turn, whether the turn succeeded or
  *    failed: the search the turn runs is repeated with the question text
- *    ({@see ContextRetriever::pool()}, uncapped, over the collections and
+ *    ({@see ContextSourceInterface::pool()}, uncapped, over the collections and
  *    at the retrieval depth and with the hybrid search of the run's
  *    version, resolved once per run
  *    through {@see VersionTurnMapper::retrievalScope()}) and classified by
@@ -141,7 +141,7 @@ final class BatchRunner
         private readonly SystemActor $systemActor,
         private readonly ClockInterface $clock,
         private readonly VersionTurnMapper $turnMapper,
-        private readonly ContextRetriever $contextRetriever,
+        private readonly ContextSourceInterface $contextRetriever,
         ?LoggerInterface $logger = null,
     ) {
         $this->logger = $logger ?? new NullLogger();

@@ -13,8 +13,8 @@ use Dmstr\NeuronAiBundle\Artifact\ArtifactToolkit;
 use Dmstr\NeuronAiBundle\Artifact\ArtifactToolkitFactory;
 use Dmstr\NeuronAiBundle\Agent\Rule\RuleSet;
 use Dmstr\NeuronAiBundle\Agent\Template\TemplateSet;
+use Dmstr\NeuronAiBundle\Conversation\ContextInstructions;
 use Dmstr\NeuronAiBundle\Conversation\ContextLimits;
-use Dmstr\NeuronAiBundle\Conversation\ContextRetriever;
 use Dmstr\NeuronAiBundle\Conversation\TurnTexts;
 use Dmstr\NeuronAiBundle\Entity\AgentVersion;
 use Dmstr\NeuronAiBundle\Entity\Collection;
@@ -98,7 +98,7 @@ use Symfony\Component\Uid\Uuid;
  *    defaults, so each key is checked on the raw stored configuration
  *    instead: a version stored without it keeps the legacy behaviour
  *    (bundle cap `turn.context_max_chunks`/`context_max_chars`,
- *    no expansion, {@see ContextRetriever::LEGACY_INSTRUCTION});
+ *    no expansion, {@see ContextInstructions::LEGACY_INSTRUCTION});
  *  - answer gates: `injectionGuard`, `answerabilityCheck`,
  *    `answerabilityVotes` and `followUps` unchanged; their defaults are
  *    off (votes 1), so a version stored without them needs no raw-key
@@ -138,7 +138,7 @@ final class VersionTurnMapper
         private readonly ?LoggerInterface $logger = null,
         private readonly int $contextMaxChunks = 8,
         private readonly int $contextMaxChars = 6000,
-        private readonly string $contextInstruction = ContextRetriever::DEFAULT_INSTRUCTION,
+        private readonly string $contextInstruction = ContextInstructions::DEFAULT_INSTRUCTION,
         private readonly ?ArtifactToolkitFactory $artifactToolkits = null,
         private readonly ?ArtifactAccessResolver $artifactAccessResolver = null,
     ) {
@@ -302,7 +302,7 @@ final class VersionTurnMapper
     private function contextInstruction(array $stored, AgentConfiguration $configuration, string $language): string
     {
         if (!\array_key_exists('contextInstructions', $stored)) {
-            return ContextRetriever::LEGACY_INSTRUCTION;
+            return ContextInstructions::LEGACY_INSTRUCTION;
         }
 
         foreach ([$language, $configuration->defaultLanguage] as $tag) {

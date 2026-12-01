@@ -21,6 +21,7 @@ use Dmstr\NeuronAiBundle\Anonymous\ConversationCloser;
 use Dmstr\NeuronAiBundle\Chat\ChatService;
 use Dmstr\NeuronAiBundle\Conversation\ContextExpander;
 use Dmstr\NeuronAiBundle\Conversation\ContextRetriever;
+use Dmstr\NeuronAiBundle\Conversation\ContextSourceInterface;
 use Dmstr\NeuronAiBundle\Conversation\ConversationTurnService;
 use Dmstr\NeuronAiBundle\Conversation\Gate\AnswerabilityCheck;
 use Dmstr\NeuronAiBundle\Conversation\Gate\FollowUpGenerator;
@@ -95,6 +96,10 @@ return static function (ContainerConfigurator $container): void {
             param('dmstr_neuron_ai.turn.retrieval_history_messages'),
         ]);
 
+    // The context source of the turn runtime (conversation turn, stateless
+    // chat, evaluation): the knowledge collections through ContextRetriever.
+    $services->alias(ContextSourceInterface::class, ContextRetriever::class);
+
     // The agent run shared by the conversation turn and the stateless chat.
     $services->set(TurnRunner::class)
         ->args([
@@ -164,7 +169,7 @@ return static function (ContainerConfigurator $container): void {
             service(TurnLock::class),
             service(TurnRunner::class),
             service(HistoryReconstructor::class),
-            service(ContextRetriever::class),
+            service(ContextSourceInterface::class),
             service(McpConnectionResolver::class),
             service(McpToolFactory::class),
             service(ConversationCloser::class),
@@ -205,7 +210,7 @@ return static function (ContainerConfigurator $container): void {
             service(TurnLock::class),
             service(TurnRunner::class),
             service(HistoryReconstructor::class),
-            service(ContextRetriever::class),
+            service(ContextSourceInterface::class),
             service(McpConnectionResolver::class),
             service(McpToolFactory::class),
             service(StreamEventStore::class),
@@ -254,7 +259,7 @@ return static function (ContainerConfigurator $container): void {
             service(ProviderFactory::class),
             service(McpConnectionResolver::class),
             service(McpToolFactory::class),
-            service(ContextRetriever::class),
+            service(ContextSourceInterface::class),
             service(ProviderSelection::class),
             param('dmstr_neuron_ai.store.top_k'),
             '$gates' => service(TurnGates::class),

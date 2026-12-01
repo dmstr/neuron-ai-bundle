@@ -27,7 +27,6 @@ use Dmstr\NeuronAiBundle\State\CollectionReindexCancelProcessor;
 use Dmstr\NeuronAiBundle\State\CollectionReindexProcessor;
 use Dmstr\NeuronAiBundle\State\CollectionUnlockProcessor;
 use Dmstr\NeuronAiBundle\Validator\ValidEmbeddingModel;
-use Dmstr\NeuronPgvectorStore\PgVectorStore;
 use Dmstr\SymfonyJobQueue\Entity\Job;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
@@ -362,7 +361,7 @@ class Collection
      * Language of the keyword (full-text) part of hybrid retrieval: `german` or `english`, default `german`. A change applies to the next search without a reindex.
      */
     #[ORM\Column(type: Types::STRING, length: 16)]
-    #[Assert\Choice(choices: PgVectorStore::KEYWORD_LANGUAGES)]
+    #[Assert\Choice(choices: KeywordLanguages::ALL)]
     private string $keywordLanguage = 'german';
 
     /**

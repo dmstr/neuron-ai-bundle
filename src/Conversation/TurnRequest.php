@@ -31,7 +31,7 @@ final readonly class TurnRequest
      * @param UserTurnLimit|null        $userTurnLimit  non-null when this is the last allowed user turn of the conversation ({@see UserTurnLimit::forNextTurn()}): the runner forces it from the first inference, so it runs no tool loop ({@see UserTurnLimitMiddleware}); null = not the last turn or unbounded
      * @param ModelOptions|null         $modelOptions   the model options of the provider call (sampling, output token limit, context window, effort, thinking) ({@see \Dmstr\NeuronAiBundle\ProviderFactory::chatProvider()}); null = provider defaults
      * @param TurnTexts                 $texts          the limit reasons and the forced-close fallback of the turn ({@see TurnRecorder}, {@see TurnRunner}); the default keeps the English reasons of {@see ForcedClose} and has no fallback
-     * @param string                    $contextInstruction the instruction text in front of the context block ({@see ContextRetriever::instructionsFor()}), resolved by the caller: the agent version's text, the bundle's `turn.context_instruction` without an agent; the default is {@see ContextRetriever::LEGACY_INSTRUCTION}
+     * @param string                    $contextInstruction the instruction text in front of the context block ({@see ContextInstructions::instructionsFor()}), resolved by the caller: the agent version's text, the bundle's `turn.context_instruction` without an agent; the default is {@see ContextInstructions::LEGACY_INSTRUCTION}
      * @param ApiConfiguration|null     $connection     the provider connection the turn runs on ({@see \Dmstr\NeuronAiBundle\ProviderFactory::chatProvider()}); `provider` is its type ({@see \Dmstr\NeuronAiBundle\Provider\ProviderType::of()}), kept for logs, records and the `done` event. Every production caller sets it; null only for requests that never reach a provider (unit tests), {@see TurnRunner} refuses a run without one
      * @param ProviderModel|null        $providerModel  the model catalogue entry of $connection and $model, stored on the assistant records ({@see TurnRecorder}); null only in unit tests (every stored conversation and agent version has one). The run itself never reads it
      * @param string|null               $threadId       the thread the agent of the run is bound to (neuron-ai 4.x): the conversation's UUID for a conversation turn; null = {@see TurnRunner} binds a fresh UUID (stateless chat, evaluation). The run's history is still {@see $history}: the agent is built per turn with an in-memory store
@@ -50,7 +50,7 @@ final readonly class TurnRequest
         public ?UserTurnLimit $userTurnLimit = null,
         public ?ModelOptions $modelOptions = null,
         public TurnTexts $texts = new TurnTexts(),
-        public string $contextInstruction = ContextRetriever::LEGACY_INSTRUCTION,
+        public string $contextInstruction = ContextInstructions::LEGACY_INSTRUCTION,
         public ?ApiConfiguration $connection = null,
         public ?ProviderModel $providerModel = null,
         public ?string $threadId = null,

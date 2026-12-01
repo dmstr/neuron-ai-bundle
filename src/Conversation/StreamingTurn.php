@@ -121,9 +121,9 @@ final class StreamingTurn
      * @param AnonymousAccessPolicy|null $policy      the policy the gate checked an anonymous conversation against
      * @param RuleOutcome|null           $ruleOutcome the decision of the pre-answer rule that answers or refuses the turn; null runs the turn
      * @param array{prefix: string, suffix: string}|null $frame the rendered `frame` template of the agent version; null = not framed
-     * @param bool                       $hybrid       hybrid search of the agent version ({@see ContextRetriever::retrieve()}); false without an agent
+     * @param bool                       $hybrid       hybrid search of the agent version ({@see ContextSourceInterface::retrieve()}); false without an agent
      * @param float                      $hybridWeight keyword share of the fusion, 0..1
-     * @param ContextLimits|null         $contextLimits cap and expansion budget of the agent version ({@see ContextRetriever::retrieve()}); null = the bundle cap, no expansion
+     * @param ContextLimits|null         $contextLimits cap and expansion budget of the agent version ({@see ContextSourceInterface::retrieve()}); null = the bundle cap, no expansion
      * @param TurnConfiguration|null     $configuration the agent version's configuration whose answer gates run; null = no gates
      * @param TurnGates|null             $turnGates     the answer gates service; required when $configuration has a gate on
      *
@@ -139,7 +139,7 @@ final class StreamingTurn
         private readonly ?AnonymousAccessPolicy $policy,
         private readonly TurnLock $lock,
         private readonly TurnRunner $runner,
-        private readonly ContextRetriever $contextRetriever,
+        private readonly ContextSourceInterface $contextRetriever,
         private readonly StreamEventStore $eventStore,
         private readonly Connection $connection,
         private readonly LoggerInterface $logger,
