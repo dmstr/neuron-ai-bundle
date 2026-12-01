@@ -81,4 +81,38 @@ jobs:
       - name: Integration tests (kernel and database)
         run: vendor/bin/phpunit --testsuite integration ${{ matrix.phpunit-options }}
 
+      # The migrations, rewritten to the Doctrine schema API, must create
+      # the same PostgreSQL schema as tag 0.2.0 after every single version.
+      # Once per workflow run, in the form with the store; it runs even
+      # when the tests above failed. The checkout of 0.2.0 gets its own
+      # worktree and vendor, see tests/Migration/schema-equality.sh.
+      - name: Check out and install 0.2.0
+        if: ${{ !cancelled() && matrix.store == 'installed' }}
+        run: |
+          git fetch --no-tags --depth=1 origin \
+            +refs/tags/0.2.0:refs/tags/0.2.0
+          git worktree add --detach "$RUNNER_TEMP/neuron-ai-bundle-0.2.0" \
+            0.2.0
+          composer install --no-interaction --no-progress \
+            --working-dir="$RUNNER_TEMP/neuron-ai-bundle-0.2.0"
+
+      - name: Schema after each migration equals 0.2.0
+        if: ${{ !cancelled() && matrix.store == 'installed' }}
+        run: |
+          # One empty database per side on the service, next to the one
+          # of the tests; their URLs follow DATABASE_URL.
+          server="${DATABASE_URL%%\?*}"
+          server="${server%/*}"
+          query="${DATABASE_URL#*\?}"
+          for db in neuron_schema_old neuron_schema_new; do
+            psql "${DATABASE_URL%%\?*}" -v ON_ERROR_STOP=1 \
+              -c "DROP DATABASE IF EXISTS $db" -c "CREATE DATABASE $db"
+          done
+          SCHEMA_OLD_DATABASE_URL="$server/neuron_schema_old?$query" \
+          SCHEMA_NEW_DATABASE_URL="$server/neuron_schema_new?$query" \
+            tests/Migration/schema-equality.sh \
+            "$RUNNER_TEMP/neuron-ai-bundle-0.2.0" "$GITHUB_WORKSPACE" \
+            "$RUNNER_TEMP/schema-equality"
+
 # - revised 2026-12-01 (matrix: store installed and removed)
+# - revised 2026-12-01 (schema after each migration equals tag 0.2.0)
