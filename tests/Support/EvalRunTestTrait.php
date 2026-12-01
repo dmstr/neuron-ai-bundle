@@ -8,6 +8,7 @@ namespace Dmstr\NeuronAiBundle\Tests\Support;
 
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestHeaderAuthenticator;
+use Dmstr\NeuronAiBundle\Tests\Kernel\TestKernel;
 use Dmstr\NeuronAiBundle\Conversation\ContextChunk;
 use Dmstr\NeuronAiBundle\Conversation\ContextRetriever;
 use Dmstr\NeuronAiBundle\Embeddings\EmbeddingModelRegistry;
@@ -545,7 +546,8 @@ trait EvalRunTestTrait
     /**
      * The failure trigger, runs of the test agents (results cascade), their
      * evaluation conversations with audit entries, the test questions, the
-     * batch jobs, the chunks of the test collections, then the agents and
+     * batch jobs, the chunks of the test collections (with the knowledge
+     * base), then the agents and
      * collections ({@see AgentFixtures::cleanUp()}).
      */
     private static function cleanUp(): void
@@ -574,13 +576,17 @@ trait EvalRunTestTrait
         }
         $connection->executeStatement('DELETE FROM neuron_eval_question WHERE key LIKE :prefix', ['prefix' => self::PREFIX.'%']);
         $connection->executeStatement('DELETE FROM dmstr_job WHERE type = :type', ['type' => EvalRun::JOB_TYPE_START]);
-        $connection->executeStatement(
-            "DELETE FROM embedding WHERE metadata->>'collection_id' IN (SELECT id::text FROM neuron_collection WHERE name LIKE :collections)",
-            ['collections' => AgentFixtures::PREFIX.self::COLLECTION_NAME.'%'],
-        );
+        // The store table exists only with the knowledge base.
+        if (TestKernel::knowledgeBaseInstalled()) {
+            $connection->executeStatement(
+                "DELETE FROM embedding WHERE metadata->>'collection_id' IN (SELECT id::text FROM neuron_collection WHERE name LIKE :collections)",
+                ['collections' => AgentFixtures::PREFIX.self::COLLECTION_NAME.'%'],
+            );
+        }
         static::ensureKernelShutdown();
 
         AgentFixtures::cleanUp();
     }
 }
 
+// - revised 2026-12-01 (store cleanup only with the knowledge base)

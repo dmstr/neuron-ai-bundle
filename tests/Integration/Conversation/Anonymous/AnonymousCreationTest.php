@@ -88,6 +88,7 @@ final class AnonymousCreationTest extends AnonymousFixtures
         parent::tearDown();
     }
 
+    #[Group('knowledge-base')]
     public function testCreationReturnsTheReleasedConfigurationAndATokenOnce(): void
     {
         $client = static::createClient();
@@ -314,6 +315,7 @@ final class AnonymousCreationTest extends AnonymousFixtures
         self::assertSame(0, self::anonymousCount());
     }
 
+    #[Group('knowledge-base')]
     public function testUnresolvableReleaseIsAnOperatorError(): void
     {
         $client = static::createClient();
@@ -325,6 +327,7 @@ final class AnonymousCreationTest extends AnonymousFixtures
         self::assertSame(0, self::anonymousCount());
     }
 
+    #[Group('knowledge-base')]
     public function testAgentReleasePinsTheVersionAndCopiesItsValues(): void
     {
         $collection = AgentFixtures::collection('anon-copy');
@@ -445,6 +448,7 @@ final class AnonymousCreationTest extends AnonymousFixtures
         self::assertMisconfiguredAgent(AgentFixtures::PREFIX.'anon-disabled');
     }
 
+    #[Group('knowledge-base')]
     public function testStaleReferenceOfTheVersionIsAnOperatorError(): void
     {
         $collection = AgentFixtures::collection('anon-stale');

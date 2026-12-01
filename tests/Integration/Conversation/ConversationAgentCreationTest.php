@@ -263,6 +263,7 @@ final class ConversationAgentCreationTest extends ApiTestCase
         self::assertArrayNotHasKey('agent', $member);
     }
 
+    #[Group('knowledge-base')]
     public function testVersionValuesAreCopiedIntoTheColumns(): void
     {
         $collection = AgentFixtures::collection('copy');
@@ -456,6 +457,7 @@ final class ConversationAgentCreationTest extends ApiTestCase
         self::assertSame(0, AccessTest::conversationCount());
     }
 
+    #[Group('knowledge-base')]
     public function testStaleCollectionOfTheVersionIsRejectedWithItsPath(): void
     {
         $collection = AgentFixtures::collection('stale');

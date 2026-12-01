@@ -185,7 +185,6 @@ final class TokenAccessTest extends ApiTestCase
         yield 'create conversation' => ['POST', '/api/conversations', ['title' => 'Fremd']];
         yield 'refs' => ['GET', '/api/refs/mcp_tools', null];
         yield 'provider models' => ['GET', '/api/refs/provider_models', null];
-        yield 'collections' => ['GET', '/api/admin/collections', null];
         yield 'agents' => ['GET', '/api/agents', null];
         yield 'agent versions' => ['GET', '/api/agent_versions', null];
         yield 'agent chat' => ['POST', '/api/agents/00000000-0000-4000-8000-000000000000/chat', ['messages' => [['role' => 'user', 'content' => 'Hallo']]]];
@@ -202,6 +201,24 @@ final class TokenAccessTest extends ApiTestCase
      */
     #[DataProvider('userOnlyRequests')]
     public function testHolderIsForbiddenOutsideItsConversation(string $method, string $uri, ?array $json): void
+    {
+        self::assertForbiddenOutsideItsConversation($method, $uri, $json);
+    }
+
+    /**
+     * The collections, like {@see userOnlyRequests()}; the route exists only
+     * with the knowledge base.
+     */
+    #[Group('knowledge-base')]
+    public function testHolderIsForbiddenToListTheCollections(): void
+    {
+        self::assertForbiddenOutsideItsConversation('GET', '/api/admin/collections', null);
+    }
+
+    /**
+     * @param array<string, mixed>|null $json
+     */
+    private static function assertForbiddenOutsideItsConversation(string $method, string $uri, ?array $json): void
     {
         self::anonymous(self::TOKEN_A);
 
@@ -448,3 +465,5 @@ final class TokenAccessTest extends ApiTestCase
         return $connection;
     }
 }
+
+// - revised 2026-12-01 (collections case in its own test, group knowledge-base)

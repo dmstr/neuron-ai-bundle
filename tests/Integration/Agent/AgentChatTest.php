@@ -296,6 +296,7 @@ final class AgentChatTest extends ApiTestCase
         self::assertSame(0, $this->providerCalls());
     }
 
+    #[Group('knowledge-base')]
     public function testRuleAnswersAndRefusesWithoutProviderOrRetrieval(): void
     {
         $collection = AgentFixtures::collection('rules');
@@ -346,6 +347,7 @@ final class AgentChatTest extends ApiTestCase
         $this->factory()->getEmbeddingsRecorder()->assertNothingEmbedded();
     }
 
+    #[Group('knowledge-base')]
     public function testInjectionGuardRefusesBeforeRetrievalAndAnswer(): void
     {
         $collection = AgentFixtures::collection('guard');
@@ -467,6 +469,7 @@ final class AgentChatTest extends ApiTestCase
         self::assertSame([170, 30, ['injection' => ['input_tokens' => 80, 'output_tokens' => 12], 'followUps' => FollowUpsTurnTest::TOKENS]], [$data['usage']['input_tokens'] ?? null, $data['usage']['output_tokens'] ?? null, $data['usage']['gates'] ?? null]);
     }
 
+    #[Group('knowledge-base')]
     public function testAnswerabilityCheckRefusesAfterRetrievalWithoutSources(): void
     {
         $collection = AgentFixtures::collection('answerability');
@@ -727,6 +730,7 @@ final class AgentChatTest extends ApiTestCase
         self::assertSame(0, $this->providerCalls());
     }
 
+    #[Group('knowledge-base')]
     public function testStaleCollectionIsRejectedWithItsPath(): void
     {
         $collection = AgentFixtures::collection('docs');

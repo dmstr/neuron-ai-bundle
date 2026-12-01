@@ -45,6 +45,7 @@ use Dmstr\NeuronAiBundle\Tests\Support\Port\InMemorySourceFreshness;
 use Dmstr\NeuronAiBundle\Tests\Support\Port\TestCollectionContentPurger;
 use Dmstr\NeuronAiBundle\Tests\Support\Port\TestReindexSource;
 use Dmstr\NeuronPgvectorStore\Doctrine\VectorType;
+use Dmstr\NeuronPgvectorStore\PgVectorStore;
 use Dmstr\OpenApiJsonSchema\OpenApi\OperationInputSchemaDecorator;
 use Dmstr\OpenApiJsonSchema\OpenApiJsonSchemaBundle;
 use Dmstr\OpenApiJsonSchema\Service\ChainInputSchemaResolver;
@@ -80,16 +81,18 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
  * (`static::bootKernel()`, `static::createClient()`). The variant without
  * permission voter is `static::bootKernel(['environment' => TestKernel::ENV_NO_VOTER])`.
  *
- * - PostgreSQL with pgvector from `DATABASE_URL` (default in
- *   `phpunit.dist.xml`). The container itself never connects, so tests
- *   without the group `database` run without a server. Tests of that group
- *   create the schema with {@see TestDatabase::migrate()}: the migrations of
- *   all bundles, then the store table {@see self::STORE_TABLE} through
- *   `PgVectorStore::setupTable()` (no migration of the bundle owns it).
- *   Doctrine: DBAL type `vector`, a schema filter that keeps the schema tool
- *   away from the store table and `messenger_messages`, IDENTITY generation
- *   on PostgreSQL (the audit-log table keeps the sequence name of its
- *   predecessor), savepoints.
+ * - The database from `DATABASE_URL` (default in `phpunit.dist.xml`):
+ *   PostgreSQL, with pgvector when dmstr/neuron-pgvector-store is installed
+ *   ({@see self::knowledgeBaseInstalled()}). The container itself never
+ *   connects, so tests without the group `database` run without a server.
+ *   Tests of that group create the schema with {@see TestDatabase::migrate()}:
+ *   the migrations of all bundles, then, with the knowledge base, the store
+ *   table {@see self::STORE_TABLE} through `PgVectorStore::setupTable()` (no
+ *   migration of the bundle owns it). Doctrine: a schema filter that keeps
+ *   the schema tool away from `messenger_messages` and, with the store
+ *   package, the DBAL type `vector` and the store table excluded as well;
+ *   IDENTITY generation on PostgreSQL (the audit-log table keeps the
+ *   sequence name of its predecessor), savepoints.
  * - API Platform below {@see self::API_PREFIX} with the resources of the
  *   bundles, client page sizes up to 200, dmstr/api-platform-utils-bundle
  *   with partial UUIDs, relation labels and stable ordering as a host
@@ -144,7 +147,9 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
  *   {@see TestPermissionVoter} decides with all three.
  *
  * Variants, selected by the kernel environment:
- * - {@see self::ENV_WITH_VOTER}: everything above;
+ * - {@see self::ENV_WITH_VOTER}: everything above; without
+ *   dmstr/neuron-pgvector-store installed it is the variant
+ *   {@see self::ENV_NO_KNOWLEDGE_BASE} (the bundle detects that itself);
  * - {@see self::ENV_NO_VOTER}: no permission voter, so every permission
  *   check of the bundle is denied (no voter grants it); the conversation
  *   voter of the bundle still decides the `*_own` attributes.
@@ -152,6 +157,10 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
  *   the bundle builds the container as without dmstr/neuron-pgvector-store
  *   ({@see NoKnowledgeBaseNeuronAiBundle}) and the host provides no
  *   {@see ReindexSourceInterface} alias.
+ *
+ * Tests that need the knowledge base (the store package, the store table,
+ * the collection routes) are in the PHPUnit group `knowledge-base`; a run
+ * without the package excludes it (`--exclude-group knowledge-base`).
  *
  * Cache and logs live under the system temp directory, one directory per
  * variant, so a test run leaves no files in the repository.
@@ -207,6 +216,27 @@ final class TestKernel extends Kernel implements CompilerPassInterface
     public function hasPermissionVoter(): bool
     {
         return self::ENV_NO_VOTER !== $this->environment;
+    }
+
+    /**
+     * Whether dmstr/neuron-pgvector-store is installed, the same check as
+     * the bundle's `DmstrNeuronAiBundle::knowledgeBaseInstalled()`. Decides
+     * the store-specific wiring of the test host (DBAL type `vector`, store
+     * table, reindex source) and of {@see TestDatabase}.
+     */
+    public static function knowledgeBaseInstalled(): bool
+    {
+        return class_exists(PgVectorStore::class);
+    }
+
+    /**
+     * Whether the bundle of this kernel loads the knowledge base: the
+     * package is installed and the variant is not
+     * {@see self::ENV_NO_KNOWLEDGE_BASE}.
+     */
+    public function hasKnowledgeBase(): bool
+    {
+        return self::ENV_NO_KNOWLEDGE_BASE !== $this->environment && self::knowledgeBaseInstalled();
     }
 
     /**
@@ -351,17 +381,24 @@ final class TestKernel extends Kernel implements CompilerPassInterface
             ],
         ]);
 
+        $dbal = [
+            'url' => '%env(resolve:DATABASE_URL)%',
+            // The schema tool keeps away from the messenger table.
+            'schema_filter' => '~^(?!messenger_messages$)~',
+            'use_savepoints' => true,
+        ];
+        if (self::knowledgeBaseInstalled()) {
+            // The store table is written through the PDO store and created
+            // by PgVectorStore::setupTable(); the schema tool keeps away
+            // from it as well. Independent of the variant: the table of an
+            // earlier run stays in a shared database.
+            $dbal['types'] = ['vector' => VectorType::class];
+            $dbal['mapping_types'] = ['vector' => 'vector'];
+            $dbal['schema_filter'] = '~^(?!'.self::STORE_TABLE.'$|messenger_messages$)~';
+        }
+
         $container->extension('doctrine', [
-            'dbal' => [
-                'url' => '%env(resolve:DATABASE_URL)%',
-                'types' => ['vector' => VectorType::class],
-                'mapping_types' => ['vector' => 'vector'],
-                // The store table is written through the PDO store and
-                // created by PgVectorStore::setupTable(); the schema tool
-                // keeps away from it (and from the messenger table).
-                'schema_filter' => '~^(?!'.self::STORE_TABLE.'$|messenger_messages$)~',
-                'use_savepoints' => true,
-            ],
+            'dbal' => $dbal,
             'orm' => [
                 'enable_native_lazy_objects' => true,
                 'naming_strategy' => 'doctrine.orm.naming_strategy.underscore_number_aware',
@@ -483,11 +520,11 @@ final class TestKernel extends Kernel implements CompilerPassInterface
             AgentPreviewRetentionInterface::class => InMemoryAgentPreviewRetention::class,
             EvaluationSettingsInterface::class => InMemoryEvaluationSettings::class,
         ];
-        if (self::ENV_NO_KNOWLEDGE_BASE === $this->environment) {
+        if (!$this->hasKnowledgeBase()) {
             // Without the knowledge base the bundle needs no reindex source.
             unset($ports[ReindexSourceInterface::class]);
         }
-                foreach ($ports as $port => $implementation) {
+        foreach ($ports as $port => $implementation) {
             $services->set($implementation);
             $services->alias($port, $implementation)->public();
         }
@@ -555,3 +592,4 @@ final class TestKernel extends Kernel implements CompilerPassInterface
 }
 
 // - revised 2026-12-01 (variant without the knowledge base)
+// - revised 2026-12-01 (store-specific wiring only with the store package)

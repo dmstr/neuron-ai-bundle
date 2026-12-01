@@ -10,6 +10,7 @@ use Dmstr\NeuronAiBundle\Tests\Support\RecordingPostgreSqlDriver;
 use Dmstr\NeuronAiBundle\Mcp\Server\CollectionDocumentCounter;
 use Dmstr\NeuronAiBundle\Mcp\Server\KnowledgeStoreTable;
 use Dmstr\NeuronAiBundle\Mcp\Server\ChunkEmbeddings;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -21,6 +22,7 @@ use PHPUnit\Framework\TestCase;
  * shaped like pdo_pgsql returns them. The unit tests of the tools use
  * doubles for these classes; RagToolsDatabaseTest needs PostgreSQL.
  */
+#[Group('knowledge-base')]
 final class KnowledgeStoreTableTest extends TestCase
 {
     private const string TABLE = 'embedding';

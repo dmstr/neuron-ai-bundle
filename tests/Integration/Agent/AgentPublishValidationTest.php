@@ -74,7 +74,6 @@ final class AgentPublishValidationTest extends ApiTestCase
         yield 'missing instructions of the default language' => ['missing-instructions', 'candidate/instructions'];
         yield 'default language outside languages' => ['default-language', 'candidate/defaultLanguage'];
         yield 'instructions of a foreign language' => ['foreign-instructions', 'candidate/instructions/fr'];
-        yield 'unknown collection' => ['unknown-collection', 'candidate/collections/1'];
         yield 'inactive connection' => ['inactive-connection', 'candidate/mcpTools/0/connection'];
         yield 'non-mcp connection' => ['non-mcp-connection', 'candidate/mcpTools/0/connection'];
         yield 'unknown connection' => ['unknown-connection', 'candidate/mcpTools/0/connection'];
@@ -92,6 +91,21 @@ final class AgentPublishValidationTest extends ApiTestCase
 
     #[DataProvider('referenceCases')]
     public function testDanglingReferenceOrInvalidValueIsRejectedOnPublish(string $case, string $path): void
+    {
+        $this->assertRejectedOnPublish($case, $path);
+    }
+
+    /**
+     * The reference case of the collections, which exist only with the
+     * knowledge base.
+     */
+    #[Group('knowledge-base')]
+    public function testUnknownCollectionIsRejectedOnPublish(): void
+    {
+        $this->assertRejectedOnPublish('unknown-collection', 'candidate/collections/1');
+    }
+
+    private function assertRejectedOnPublish(string $case, string $path): void
     {
         $id = AgentFixtures::createAgent($case, $this->candidate($case));
 
@@ -141,6 +155,7 @@ final class AgentPublishValidationTest extends ApiTestCase
         self::assertContains($path, AgentFixtures::violationPaths($response), $response->getContent(false));
     }
 
+    #[Group('knowledge-base')]
     public function testAllViolationsOfOneCandidateAreReportedTogether(): void
     {
         $id = AgentFixtures::createAgent('several', AgentFixtures::validCandidate([
@@ -491,3 +506,5 @@ final class AgentPublishValidationTest extends ApiTestCase
         self::assertNull(AgentFixtures::dbal()->fetchOne('SELECT current_version_id FROM neuron_agent WHERE id = :id', ['id' => $id]));
     }
 }
+
+// - revised 2026-12-01 (collection cases in group knowledge-base)

@@ -61,6 +61,7 @@ use PHPUnit\Framework\Attributes\Group;
  * kernel). Needs the migrated test database (CI only).
  */
 #[Group('database')]
+#[Group('knowledge-base')]
 final class HybridRetrievalProofTest extends ApiTestCase
 {
     use EvalRunTestTrait;

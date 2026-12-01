@@ -54,6 +54,7 @@ use PHPUnit\Framework\Attributes\Group;
  * migrated test database (CI only).
  */
 #[Group('database')]
+#[Group('knowledge-base')]
 final class RuleSetTurnTest extends ApiTestCase
 {
     use StreamTestSupport {

@@ -21,6 +21,7 @@ use Dmstr\NeuronAiBundle\Stream\StreamEventStore;
 use Dmstr\NeuronAiBundle\Testing\FakeMcpTransportFactory;
 use Dmstr\NeuronAiBundle\Testing\FakeProviderFactory;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
+use Dmstr\NeuronAiBundle\Tests\Kernel\TestKernel;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManagerInterface;
@@ -88,7 +89,8 @@ trait StreamTestSupport
         }
         $this->dbal()->executeStatement('DELETE FROM dmstr_api_configuration WHERE name LIKE :prefix', ['prefix' => 'test-stream-%']);
         if ($this->usesStore) {
-            $this->dbal()->executeStatement('TRUNCATE embedding, neuron_collection CASCADE');
+            // The store table exists only with the knowledge base.
+            TestDatabase::truncate($this->dbal(), TestKernel::STORE_TABLE, 'neuron_collection');
         }
         parent::tearDown();
     }
@@ -620,3 +622,5 @@ trait StreamTestSupport
         return $conversation instanceof Conversation ? (string) $conversation->getId() : $conversation;
     }
 }
+
+// - revised 2026-12-01 (store table truncated only when it exists)

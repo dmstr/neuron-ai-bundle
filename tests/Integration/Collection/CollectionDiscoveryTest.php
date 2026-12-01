@@ -21,6 +21,7 @@ use PHPUnit\Framework\Attributes\Group;
  * Boots the kernel; the assertions need no database.
  */
 #[Group('database')]
+#[Group('knowledge-base')]
 final class CollectionDiscoveryTest extends ApiTestCase
 {
     protected function setUp(): void

@@ -115,7 +115,6 @@ final class EvalRunCandidateTest extends ApiTestCase
         $published = AgentFixtures::publish($id);
         $disabled = AgentFixtures::createAgent('evalcand-disabled');
         self::assertSame(200, AgentFixtures::request('PATCH', AgentFixtures::AGENTS.'/'.$disabled, AgentFixtures::ADMIN, ['enabled' => false])->getStatusCode());
-        $invalid = AgentFixtures::createAgent('evalcand-invalid', AgentFixtures::validCandidate(['collections' => [AgentFixtures::PREFIX.'missing']]));
         $this->questions();
         $versions = AgentFixtures::versionCount();
 
@@ -130,6 +129,22 @@ final class EvalRunCandidateTest extends ApiTestCase
             self::assertSame(422, $response->getStatusCode(), $case.': '.$response->getContent(false));
             self::assertStringContainsString($message, (string) ($response->toArray(false)['detail'] ?? ''), $case);
         }
+
+        self::assertSame(0, $this->runCountOfTestAgents());
+        self::assertSame($versions, AgentFixtures::versionCount());
+    }
+
+    /**
+     * A candidate that names an unknown collection is refused at the
+     * collection; needs the knowledge base (without it the candidate is
+     * refused for naming collections at all).
+     */
+    #[Group('knowledge-base')]
+    public function testCandidateWithAnUnknownCollectionAnswers422WithoutARun(): void
+    {
+        $invalid = AgentFixtures::createAgent('evalcand-invalid', AgentFixtures::validCandidate(['collections' => [AgentFixtures::PREFIX.'missing']]));
+        $this->questions();
+        $versions = AgentFixtures::versionCount();
 
         $response = $this->post(self::RUNS.'/start', self::ROLES_ADMIN, ['agent' => $invalid, 'candidate' => true]);
         self::assertSame(422, $response->getStatusCode(), $response->getContent(false));
@@ -165,3 +180,5 @@ final class EvalRunCandidateTest extends ApiTestCase
         );
     }
 }
+
+// - revised 2026-12-01 (unknown-collection refusal in its own knowledge-base test)

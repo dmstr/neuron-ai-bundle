@@ -21,9 +21,9 @@ use Dmstr\NeuronAiBundle\Knowledge\KnowledgeBasePlatformCheck;
 use Dmstr\NeuronAiBundle\Knowledge\NoKnowledgeBaseResourceNameCollectionFactory;
 use Dmstr\NeuronAiBundle\Reindex\CollectionReindexer;
 use Dmstr\NeuronAiBundle\Retrieval\CollectionRetriever;
-use Dmstr\NeuronAiBundle\Tests\Kernel\TestKernel;
 use Dmstr\NeuronPgvectorStore\PgVectorStore;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 use Symfony\Component\Routing\RouterInterface;
 
 /**
@@ -31,8 +31,11 @@ use Symfony\Component\Routing\RouterInterface;
  * variant): the knowledge base is registered as before, the Collection API
  * is a resource with its routes and OpenAPI paths, and the boot check of
  * the database platform passes on PostgreSQL and stops the boot on
- * another platform. No database is needed: nothing connects.
+ * another platform. No database is needed: nothing connects. Needs the
+ * package (group `knowledge-base`); that the boot ignores the platform
+ * without the knowledge base is in {@see WithoutKnowledgeBaseTest}.
  */
+#[Group('knowledge-base')]
 final class WithKnowledgeBaseTest extends ApiTestCase
 {
     protected static ?bool $alwaysBootKernel = true;
@@ -117,22 +120,6 @@ final class WithKnowledgeBaseTest extends ApiTestCase
             static::ensureKernelShutdown();
         }
     }
-
-    public function testWithoutTheKnowledgeBaseTheBootIgnoresThePlatform(): void
-    {
-        $previous = $_ENV['DATABASE_URL'] ?? null;
-        $_ENV['DATABASE_URL'] = 'mysql://app:app@127.0.0.1:3306/neuron_ai_test?serverVersion=8.0.32&charset=utf8mb4';
-
-        try {
-            static::bootKernel(['environment' => TestKernel::ENV_NO_KNOWLEDGE_BASE]);
-            self::assertFalse(static::getContainer()->has(DmstrNeuronAiBundle::PLATFORM_CHECK));
-        } finally {
-            if (null === $previous) {
-                unset($_ENV['DATABASE_URL']);
-            } else {
-                $_ENV['DATABASE_URL'] = $previous;
-            }
-            static::ensureKernelShutdown();
-        }
-    }
 }
+
+// - revised 2026-12-01 (group knowledge-base; platform test without it moved)

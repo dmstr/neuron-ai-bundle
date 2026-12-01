@@ -18,6 +18,7 @@ use Dmstr\NeuronAiBundle\Testing\FakeProviderFactory;
 use Dmstr\NeuronAiBundle\Testing\ProviderConnectionFixtures;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestHeaderAuthenticator;
+use Dmstr\NeuronAiBundle\Tests\Kernel\TestKernel;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Contracts\HttpClient\ResponseInterface;
@@ -352,7 +353,7 @@ abstract class AgentFixtures extends ApiTestCase
      * replay records cascade) and their audit entries, and after the
      * collections (of any suite) that embed through one of them or one of
      * their catalogue entries as the current model, with their vectors in
-     * the store table: `neuron_collection.embedding_model_id` is NOT NULL
+     * the store table (when it exists): `neuron_collection.embedding_model_id` is NOT NULL
      * and references the entries (which cascade with the connection)
      * without cascade, so such a collection cannot outlive its connection.
      * A collection whose reindex target is on one of them only loses the
@@ -366,7 +367,10 @@ abstract class AgentFixtures extends ApiTestCase
         $entries = 'SELECT pm.id FROM neuron_provider_model pm WHERE pm.api_configuration_id IN ('.$matching.')';
         $pattern = ['pattern' => $namePattern];
         $collections = 'SELECT c.id FROM neuron_collection c WHERE c.embedding_connection_id IN ('.$matching.') OR c.embedding_model_id IN ('.$entries.')';
-        $connection->executeStatement("DELETE FROM embedding WHERE metadata->>'collection_id' IN (SELECT CAST(x.id AS TEXT) FROM (".$collections.') x)', $pattern);
+        // The store table exists only with the knowledge base.
+        if ($connection->createSchemaManager()->tablesExist([TestKernel::STORE_TABLE])) {
+            $connection->executeStatement('DELETE FROM '.TestKernel::STORE_TABLE." WHERE metadata->>'collection_id' IN (SELECT CAST(x.id AS TEXT) FROM (".$collections.') x)', $pattern);
+        }
         $connection->executeStatement('DELETE FROM neuron_collection WHERE id IN ('.$collections.')', $pattern);
         $connection->executeStatement('UPDATE neuron_collection SET pending_embedding_model = NULL, pending_embedding_connection_id = NULL, pending_embedding_model_id = NULL WHERE pending_embedding_connection_id IN ('.$matching.') OR pending_embedding_model_id IN ('.$entries.')', $pattern);
         $connection->executeStatement('DELETE FROM dmstr_api_configuration WHERE name LIKE :pattern', $pattern);
@@ -414,3 +418,5 @@ abstract class AgentFixtures extends ApiTestCase
         $connection->executeStatement('DELETE FROM neuron_conversation WHERE id IN ('.$onConnections.')', ['pattern' => $namePattern]);
     }
 }
+
+// - revised 2026-12-01 (store table cleaned only when it exists)

@@ -171,6 +171,7 @@ final class AgentChatCandidateTest extends ApiTestCase
         self::assertSame(0, AgentFixtures::versionCount());
     }
 
+    #[Group('knowledge-base')]
     public function testInvalidCandidateIsRejectedAtTheCandidatePath(): void
     {
         $id = $this->createAgent('invalid', AgentFixtures::validCandidate(['collections' => [AgentFixtures::PREFIX.'missing']]));

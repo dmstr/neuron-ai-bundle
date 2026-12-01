@@ -299,6 +299,7 @@ final class AgentTurnTest extends ApiTestCase
         self::assertSame([], $this->records($conversation));
     }
 
+    #[Group('knowledge-base')]
     public function testStaleCollectionRefusesTheTurnWithItsPath(): void
     {
         $collection = AgentFixtures::collection('agent-turn');
@@ -442,6 +443,7 @@ final class AgentTurnTest extends ApiTestCase
      * 0.25/61 + 0.75/61 + 0.75/62. The same collection on a vector-only
      * version yields cosine scores, which do not add up to that sum.
      */
+    #[Group('knowledge-base')]
     public function testHybridVersionSearchesHybridOnSyncStreamAndAgentChat(): void
     {
         $this->usesStore = true;

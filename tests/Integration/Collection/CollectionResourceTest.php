@@ -33,6 +33,7 @@ use PHPUnit\Framework\Attributes\Group;
  * on {@see CONNECTION}, which is labelled `nomic-embed-text`.
  */
 #[Group('database')]
+#[Group('knowledge-base')]
 class CollectionResourceTest extends ApiTestCase
 {
     use ProviderModelFixtureTrait;

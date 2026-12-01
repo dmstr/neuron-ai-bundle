@@ -288,6 +288,7 @@ final class EvalRunTest extends ApiTestCase
         self::assertSame(108, (int) $this->runRow($run['id'])['tokens_total']);
     }
 
+    #[Group('knowledge-base')]
     public function testAnswerabilityRefusalIsACompletedResultWithTheGateTokens(): void
     {
         $collection = AgentFixtures::collection(self::COLLECTION_NAME.'answerability');
@@ -480,6 +481,7 @@ final class EvalRunTest extends ApiTestCase
 
     // --- retrieval metrics -----------------------------------
 
+    #[Group('knowledge-base')]
     public function testRetrievalRunStoresExactMetricsPerResultAndRun(): void
     {
         [$version, $collectionId] = $this->retrievalVersion('metrics');
@@ -535,6 +537,7 @@ final class EvalRunTest extends ApiTestCase
         $this->assertRankTwoPool($collectionId);
     }
 
+    #[Group('knowledge-base')]
     public function testAgentModeAndVersionsWithoutCollectionsMeasureNothing(): void
     {
         [$version] = $this->retrievalVersion('agent-mode');
@@ -563,6 +566,7 @@ final class EvalRunTest extends ApiTestCase
         self::assertSame([null, null, null, null, null, null], $this->aggregates($run['id']));
     }
 
+    #[Group('knowledge-base')]
     public function testModeDerivationOverrideAndRefusalsThroughTheStart(): void
     {
         [$withCollections] = $this->retrievalVersion('modes');
@@ -597,6 +601,7 @@ final class EvalRunTest extends ApiTestCase
         }
     }
 
+    #[Group('knowledge-base')]
     public function testRetrievalOnlyThroughTheStart(): void
     {
         [$withCollections] = $this->retrievalVersion('retrieval-only');
@@ -640,6 +645,7 @@ final class EvalRunTest extends ApiTestCase
         }
     }
 
+    #[Group('knowledge-base')]
     public function testCancelBetweenQuestionsAggregatesTheStoredResults(): void
     {
         [$version] = $this->retrievalVersion('cancel');
@@ -676,6 +682,7 @@ final class EvalRunTest extends ApiTestCase
         self::assertSame([0.5, 0.5, 2, 0, 0, 0], $this->aggregates($run['id']));
     }
 
+    #[Group('knowledge-base')]
     public function testRedeliveryAfterPartialProgressEqualsASingleDelivery(): void
     {
         [$version] = $this->retrievalVersion('redelivery');
@@ -709,6 +716,7 @@ final class EvalRunTest extends ApiTestCase
      * still ends the run `failed`, through the DBAL fallback; the
      * retrieval aggregates are skipped then (closed entity manager).
      */
+    #[Group('knowledge-base')]
     public function testDatabaseErrorWithAClosedEntityManagerEndsTheRunFailed(): void
     {
         [$version] = $this->retrievalVersion('db-error');
@@ -755,6 +763,7 @@ final class EvalRunTest extends ApiTestCase
      * question list (active ∪ answered), so archiving between start and job
      * keeps the progress truthful.
      */
+    #[Group('knowledge-base')]
     public function testQuestionsTotalFollowsArchivingBetweenStartAndJob(): void
     {
         [$version] = $this->retrievalVersion('archive');

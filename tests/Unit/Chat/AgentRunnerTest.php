@@ -17,26 +17,23 @@ use Dmstr\NeuronAiBundle\Chat\AgentChatResult;
 use Dmstr\NeuronAiBundle\Chat\AgentRunner;
 use Dmstr\NeuronAiBundle\Chat\AgentRunOptions;
 use Dmstr\NeuronAiBundle\Chat\ChatService;
-use Dmstr\NeuronAiBundle\Conversation\ContextRetriever;
 use Dmstr\NeuronAiBundle\Conversation\Gate\GateClose;
 use Dmstr\NeuronAiBundle\Conversation\Gate\InjectionGuard;
+use Dmstr\NeuronAiBundle\Conversation\NoKnowledgeBaseContextSource;
 use Dmstr\NeuronAiBundle\Conversation\ProviderSelection;
 use Dmstr\NeuronAiBundle\Conversation\StructuredAnswerValidator;
 use Dmstr\NeuronAiBundle\Conversation\TurnRunner;
 use Dmstr\NeuronAiBundle\Embeddings\EmbeddingModelRegistry;
-use Dmstr\NeuronAiBundle\Embeddings\EmbeddingsProviderLocator;
 use Dmstr\NeuronAiBundle\Entity\Agent;
 use Dmstr\NeuronAiBundle\Entity\AgentVersion;
 use Dmstr\NeuronAiBundle\Mcp\McpConnectionResolver;
 use Dmstr\NeuronAiBundle\Mcp\McpToolFactory;
 use Dmstr\NeuronAiBundle\Provider\ModelAvailabilityCheck;
 use Dmstr\NeuronAiBundle\Provider\ProviderModelResolver;
-use Dmstr\NeuronAiBundle\Retrieval\CollectionRetriever;
 use Dmstr\NeuronAiBundle\Testing\FakeMcpTransportFactory;
 use Dmstr\NeuronAiBundle\Testing\FakeModelLister;
 use Dmstr\NeuronAiBundle\Testing\FakeProviderFactory;
 use Dmstr\NeuronAiBundle\Testing\ProviderConnectionFixtures;
-use Dmstr\NeuronPgvectorStore\PgVectorStore;
 use Doctrine\ORM\EntityManagerInterface;
 use NeuronAI\Chat\Messages\AssistantMessage;
 use NeuronAI\Chat\Messages\Usage;
@@ -249,8 +246,10 @@ final class AgentRunnerTest extends TestCase
     }
 
     /**
-     * The real chat service without collections: the store is never
-     * queried, no MCP connection is resolved.
+     * The real chat service without collections: the context source of
+     * a host without the knowledge base (no retrieval, the default
+     * instruction), so the test needs no vector store; no MCP connection is
+     * resolved.
      */
     private function chatService(): ChatService
     {
@@ -258,19 +257,13 @@ final class AgentRunnerTest extends TestCase
         $iriConverter = $this->createStub(IriConverterInterface::class);
         $uuidResolver = $this->createStub(UuidResolver::class);
         $uuidResolver->method('findByPartialUuid')->willReturn(null);
-        $registry = new EmbeddingModelRegistry(['nomic-embed-text' => ['provider' => 'ollama', 'dimension' => 768]]);
 
         return new ChatService(
             new TurnRunner($this->factory, new StructuredAnswerValidator()),
             $this->factory,
             new McpConnectionResolver($entityManager, $iriConverter, $uuidResolver),
             new McpToolFactory($entityManager, $this->fake),
-            new ContextRetriever(new CollectionRetriever(
-                new EmbeddingsProviderLocator($this->factory, $registry),
-                $registry,
-                new PgVectorStore(new \PDO('sqlite::memory:')),
-                $entityManager,
-            ), $entityManager, 8, 6000),
+            new NoKnowledgeBaseContextSource(),
             new ProviderSelection(
                 new ProviderModelResolver($iriConverter, $uuidResolver),
                 new ModelAvailabilityCheck(new FakeModelLister()),

@@ -13,7 +13,6 @@ use Dmstr\NeuronAiBundle\Conversation\ContextRetriever;
 use Dmstr\NeuronAiBundle\Conversation\StructuredAnswerValidator;
 use Dmstr\NeuronAiBundle\Conversation\TurnRequest;
 use Dmstr\NeuronAiBundle\Conversation\TurnRunner;
-use Dmstr\NeuronAiBundle\Embeddings\EmbeddingDocumentSchema;
 use Dmstr\NeuronAiBundle\Embeddings\EmbeddingModelRegistry;
 use Dmstr\NeuronAiBundle\Embeddings\EmbeddingsProviderLocator;
 use Dmstr\NeuronAiBundle\Entity\Collection;
@@ -22,10 +21,9 @@ use Dmstr\NeuronAiBundle\Retrieval\Neighbour;
 use Dmstr\NeuronAiBundle\Retrieval\NeighbourSourceInterface;
 use Dmstr\NeuronAiBundle\Testing\FakeProviderFactory;
 use Dmstr\NeuronAiBundle\Testing\ProviderConnectionFixtures;
-use Dmstr\NeuronPgvectorStore\PgVectorStore;
 use Doctrine\ORM\EntityManagerInterface;
 use NeuronAI\RAG\Document;
-use NeuronAI\RAG\VectorStore\SearchRequest;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -36,6 +34,7 @@ use PHPUnit\Framework\TestCase;
  * within the separate expansion budget only, while {@see ContextRetriever::pool()}
  * stays unexpanded. The store is a scripted double, no database is used.
  */
+#[Group('knowledge-base')]
 final class ContextShapingTest extends TestCase
 {
     private EmbeddingModelRegistry $registry;
@@ -279,27 +278,6 @@ final class ContextShapingTest extends TestCase
     private static function totalChars(array $chunks): int
     {
         return array_sum(array_map(static fn (ContextChunk $c): int => mb_strlen($c->content), $chunks));
-    }
-}
-
-/**
- * Store double: answers every vector search with the scripted hits in their
- * order, cut to the scoped top-k. The in-memory SQLite connection is never
- * used.
- */
-final class ContextShapingStore extends PgVectorStore
-{
-    /**
-     * @param list<Document> $hits
-     */
-    public function __construct(private readonly array $hits)
-    {
-        parent::__construct(new \PDO('sqlite::memory:'), 'embedding', schema: EmbeddingDocumentSchema::schema());
-    }
-
-    public function search(SearchRequest $request): iterable
-    {
-        return \array_slice(array_map(static fn (Document $hit): Document => clone $hit, $this->hits), 0, $request->topK ?? $this->topK);
     }
 }
 

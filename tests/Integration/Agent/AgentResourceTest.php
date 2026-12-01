@@ -109,6 +109,7 @@ final class AgentResourceTest extends AgentFixtures
         self::assertSame([$id], array_column($filtered['hydra:member'], 'id'));
     }
 
+    #[Group('knowledge-base')]
     public function testTwoPublishesNumberTheVersionsAndFreezeTheReferences(): void
     {
         $docs = self::collection('docs');

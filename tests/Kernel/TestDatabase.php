@@ -21,11 +21,14 @@ use Symfony\Component\HttpKernel\KernelInterface;
  * registered migrations (`doctrine:migrations:migrate`) of
  * dmstr/api-configuration-bundle, dmstr/symfony-job-queue-bundle,
  * dmstr/doctrine-audit-log-bundle and this
- * bundle's `Dmstr\NeuronAiBundle\Migrations\*`, then the store table
- * {@see TestKernel::STORE_TABLE} with `PgVectorStore::setupTable()` (the
- * extension `vector`, the table and its keyword indexes; no migration owns
- * it). Already executed migrations are skipped and the table is created
- * only when missing, so a database reused between runs stays valid.
+ * bundle's `Dmstr\NeuronAiBundle\Migrations\*`, then, when the kernel loads
+ * the knowledge base ({@see TestKernel::hasKnowledgeBase()}), the store
+ * table {@see TestKernel::STORE_TABLE} with `PgVectorStore::setupTable()`
+ * (the extension `vector`, the table and its keyword indexes; no migration
+ * owns it). Without dmstr/neuron-pgvector-store nothing of pgvector is
+ * created, so the database needs no extension. Already executed migrations
+ * are skipped and the table is created only when missing, so a database
+ * reused between runs stays valid.
  *
  * Isolation: all database tests share one database. A test that depends on
  * the set of all rows of a table (lists, counts, "the only connection")
@@ -71,15 +74,20 @@ final class TestDatabase
 
     private static bool $migrated = false;
 
+    private static bool $storeTable = false;
+
     public static function migrate(KernelInterface $kernel): void
     {
-        if (self::$migrated) {
-            return;
+        if (!self::$migrated) {
+            self::run($kernel);
+            self::$migrated = true;
         }
 
-        self::run($kernel);
-        self::setUpStoreTable($kernel);
-        self::$migrated = true;
+        // Separately: a kernel without the knowledge base may migrate first.
+        if (!self::$storeTable && $kernel instanceof TestKernel && $kernel->hasKnowledgeBase()) {
+            self::setUpStoreTable($kernel);
+            self::$storeTable = true;
+        }
     }
 
     /**
@@ -108,7 +116,8 @@ final class TestDatabase
 
     /**
      * Creates the store table with the store of the container
-     * (`PgVectorStore::setupTable()`, idempotent).
+     * (`PgVectorStore::setupTable()`, idempotent); needs
+     * dmstr/neuron-pgvector-store and a kernel with the knowledge base.
      */
     public static function setUpStoreTable(KernelInterface $kernel): void
     {
@@ -123,7 +132,8 @@ final class TestDatabase
     /**
      * Deletes every row of {@see self::TABLES} in one statement (TRUNCATE
      * ... CASCADE also empties the reference rows of other bundles that
-     * point at them). Tables that do not exist are skipped.
+     * point at them). Tables that do not exist, like the store table
+     * without the knowledge base, are skipped.
      */
     public static function purge(Connection $connection): void
     {
@@ -136,9 +146,10 @@ final class TestDatabase
      */
     public static function truncate(Connection $connection, string ...$tables): void
     {
+        $schemaManager = $connection->createSchemaManager();
         $existing = array_values(array_filter(
             $tables,
-            static fn (string $table): bool => null !== $connection->fetchOne('SELECT to_regclass(:table)::text', ['table' => $table]),
+            static fn (string $table): bool => $schemaManager->tablesExist([$table]),
         ));
         if ([] === $existing) {
             return;
@@ -157,3 +168,5 @@ final class TestDatabase
         return $connection;
     }
 }
+
+// - revised 2026-12-01 (store table only with the knowledge base)

@@ -25,6 +25,7 @@ use Symfony\Component\Console\Tester\CommandTester;
  * connection of {@see AgentFixtures}.
  */
 #[Group('database')]
+#[Group('knowledge-base')]
 final class EmbeddingIndexSyncCommandTest extends ApiTestCase
 {
     protected static ?bool $alwaysBootKernel = true;

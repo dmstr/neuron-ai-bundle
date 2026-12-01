@@ -17,6 +17,7 @@ use Dmstr\NeuronAiBundle\Mcp\Server\State\KnowledgeCollectionsProvider;
 use Dmstr\NeuronAiBundle\Mcp\Server\State\KnowledgeContextProcessor;
 use Dmstr\NeuronAiBundle\Mcp\Server\State\KnowledgeSearchProcessor;
 use Dmstr\NeuronAiBundle\Retrieval\KnowledgeSearch;
+use PHPUnit\Framework\Attributes\Group;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Extension\PrependExtensionInterface;
@@ -49,9 +50,17 @@ final class KnowledgeToolsRegistrationTest extends KernelTestCase
             self::assertFalse($container->hasDefinition($id), $id);
         }
         self::assertNotContains(self::resourcePath(), self::apiPlatformMappingPaths($container));
+    }
+
+    #[Group('knowledge-base')]
+    public function testWithoutEndpointBundleTheRestOfTheKnowledgeBaseStays(): void
+    {
+        $container = self::loadExtension([DmstrNeuronAiBundle::class]);
+
         self::assertTrue($container->hasDefinition(KnowledgeSearch::class), 'The rest of the bundle is unchanged.');
     }
 
+    #[Group('knowledge-base')]
     public function testWithEndpointBundleTheToolsAreRegistered(): void
     {
         $container = self::loadExtension([DmstrNeuronAiBundle::class, McpEndpointBundle::class]);
@@ -110,3 +119,5 @@ final class KnowledgeToolsRegistrationTest extends KernelTestCase
         return realpath($path) ?: $path;
     }
 }
+
+// - revised 2026-12-01 (knowledge-base parts in their own tests)

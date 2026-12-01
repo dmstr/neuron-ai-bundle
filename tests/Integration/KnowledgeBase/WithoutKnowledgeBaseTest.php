@@ -189,4 +189,24 @@ final class WithoutKnowledgeBaseTest extends ApiTestCase
 
         self::assertSame('neuron_collection', $entityManager->getClassMetadata(Collection::class)->getTableName());
     }
+
+    public function testWithoutTheKnowledgeBaseTheBootIgnoresThePlatform(): void
+    {
+        $previous = $_ENV['DATABASE_URL'] ?? null;
+        $_ENV['DATABASE_URL'] = 'mysql://app:app@127.0.0.1:3306/neuron_ai_test?serverVersion=8.0.32&charset=utf8mb4';
+
+        try {
+            static::bootKernel(['environment' => TestKernel::ENV_NO_KNOWLEDGE_BASE]);
+            self::assertFalse(static::getContainer()->has(DmstrNeuronAiBundle::PLATFORM_CHECK));
+        } finally {
+            if (null === $previous) {
+                unset($_ENV['DATABASE_URL']);
+            } else {
+                $_ENV['DATABASE_URL'] = $previous;
+            }
+            static::ensureKernelShutdown();
+        }
+    }
 }
+
+// - revised 2026-12-01 (platform test from WithKnowledgeBaseTest)

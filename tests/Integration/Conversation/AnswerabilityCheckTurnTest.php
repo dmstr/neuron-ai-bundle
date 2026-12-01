@@ -176,6 +176,7 @@ final class AnswerabilityCheckTurnTest extends ApiTestCase
         return $contents;
     }
 
+    #[Group('knowledge-base')]
     public function testStoredVersionWithoutTheKeysRunsNoCheck(): void
     {
         $configuration = $this->versionConfiguration('legacy', []);
@@ -204,6 +205,7 @@ final class AnswerabilityCheckTurnTest extends ApiTestCase
         }
     }
 
+    #[Group('knowledge-base')]
     public function testCheckRefusesTheSyncTurnAfterRetrievalWithoutSources(): void
     {
         $version = $this->publishedVersion('sync');
@@ -265,6 +267,7 @@ final class AnswerabilityCheckTurnTest extends ApiTestCase
         self::assertSame([MessageKind::UNANSWERABLE_REFUSAL, self::REFUSAL_DE], [$data['kind'], $data['content']]);
     }
 
+    #[Group('knowledge-base')]
     public function testCheckRefusesTheStreamedTurnWithoutSourcesGateAndDone(): void
     {
         $conversation = $this->agentConversation($this->publishedVersion('stream'), 'en');
@@ -298,6 +301,7 @@ final class AnswerabilityCheckTurnTest extends ApiTestCase
         self::assertSame(92, $this->reload($conversation)->getTokensUsed());
     }
 
+    #[Group('knowledge-base')]
     public function testThreeVotesDecideByStrictMajority(): void
     {
         $version = $this->publishedVersion('votes', [], 3);
@@ -363,6 +367,7 @@ final class AnswerabilityCheckTurnTest extends ApiTestCase
         self::assertArrayNotHasKey('gates', $records[array_key_last($records)]->getProviderPayload() ?? []);
     }
 
+    #[Group('knowledge-base')]
     public function testGateCallCarriesThePreviousUserQuestionWithoutRefusedTurns(): void
     {
         $conversation = $this->agentConversation($this->publishedVersion('previous'));
@@ -395,6 +400,7 @@ final class AnswerabilityCheckTurnTest extends ApiTestCase
         self::assertSame(['Welche Wartung braucht die Spindel?', self::ANSWER, 'Und wie oft?'], self::messageContents($requests[2]));
     }
 
+    #[Group('knowledge-base')]
     public function testCheckFailuresFailOpenWithANoteInThePayload(): void
     {
         $version = $this->publishedVersion('fail-open');

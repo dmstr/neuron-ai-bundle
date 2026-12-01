@@ -232,7 +232,6 @@ final class ConversationReplayTest extends ApiTestCase
             'instructions' => ['de' => 'Kunde: {{customer}}.'],
             'startSchema' => ['type' => 'object', 'properties' => ['customer' => ['type' => 'string']], 'required' => ['customer'], 'additionalProperties' => false],
         ]);
-        $stale = $this->publishedVersion('stale', ['collections' => [Uuid::v4()->toRfc4122()]]);
         $disabled = $this->publishedVersion('disabled', [], false);
         $source = $this->source(['Replay question one'], ['customer' => 'ACME']);
         $empty = $this->source([]);
@@ -243,15 +242,11 @@ final class ConversationReplayTest extends ApiTestCase
             'invalid variables' => [$source, ['targetVersion' => (string) $declaring->getId(), 'variables' => ['customer' => 42]], 'variables'],
             'unknown version' => [$source, ['targetVersion' => '/api/agent_versions/00000000-0000-4000-8000-000000000000'], 'unknown agent version'],
             'disabled agent' => [$source, ['targetVersion' => (string) $disabled->getId()], 'is disabled'],
-            'stale reference' => [$source, ['targetVersion' => (string) $stale->getId(), 'variables' => new \stdClass()], 'configuration/collections/0'],
             'unsupported language' => [$source, ['targetVersion' => (string) $plain->getId(), 'variables' => new \stdClass(), 'language' => 'fr'], 'language'],
             'no user message' => [$empty, ['targetVersion' => (string) $plain->getId()], 'no user message'],
             'unknown property' => [$source, ['targetVersion' => (string) $plain->getId(), 'maxUserTurns' => 1], 'maxUserTurns'],
         ] as $case => [$from, $body, $message]) {
-            $response = $this->trigger((string) $from->getId(), $body);
-            self::assertSame(422, $response->getStatusCode(), $case.': '.$response->getContent(false));
-            self::assertStringContainsString($message, (string) ($response->toArray(false)['detail'] ?? ''), $case);
-            self::assertSame($replays, $this->replayCount(), $case);
+            $this->assertRefused($case, $from, $body, $message, $replays);
         }
 
         // Replacing the undeclared source variables is accepted.
@@ -259,6 +254,30 @@ final class ConversationReplayTest extends ApiTestCase
 
         $unknown = $this->trigger('00000000-0000-4000-8000-000000000000', ['targetVersion' => (string) $plain->getId()]);
         self::assertSame(404, $unknown->getStatusCode(), $unknown->getContent(false));
+    }
+
+    /**
+     * The stale reference case of {@see testRefusalsAnswer422WithoutAStoredReplay()}:
+     * a collection that does not exist, which needs the knowledge base.
+     */
+    #[Group('knowledge-base')]
+    public function testStaleCollectionReferenceAnswers422WithoutAStoredReplay(): void
+    {
+        $stale = $this->publishedVersion('stale', ['collections' => [Uuid::v4()->toRfc4122()]]);
+        $source = $this->source(['Replay question one'], ['customer' => 'ACME']);
+
+        $this->assertRefused('stale reference', $source, ['targetVersion' => (string) $stale->getId(), 'variables' => new \stdClass()], 'configuration/collections/0', $this->replayCount());
+    }
+
+    /**
+     * @param array<string, mixed> $body
+     */
+    private function assertRefused(string $case, Conversation $from, array $body, string $message, int $replays): void
+    {
+        $response = $this->trigger((string) $from->getId(), $body);
+        self::assertSame(422, $response->getStatusCode(), $case.': '.$response->getContent(false));
+        self::assertStringContainsString($message, (string) ($response->toArray(false)['detail'] ?? ''), $case);
+        self::assertSame($replays, $this->replayCount(), $case);
     }
 
     public function testALowerUserTurnLimitGivesAPartialReplay(): void
@@ -815,3 +834,5 @@ final class ConversationReplayTest extends ApiTestCase
         AgentFixtures::cleanUp();
     }
 }
+
+// - revised 2026-12-01 (stale collection case in group knowledge-base)

@@ -14,6 +14,7 @@ use Dmstr\NeuronAiBundle\Testing\FakeEmbeddingsProvider;
 use Dmstr\NeuronAiBundle\Testing\FakeProviderFactory;
 use Dmstr\NeuronAiBundle\Testing\ProviderConnectionFixtures;
 use NeuronAI\Chat\Messages\UserMessage;
+use PHPUnit\Framework\Attributes\Group;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
 /**
@@ -56,6 +57,7 @@ class EmbeddingSeamTest extends KernelTestCase
         $this->factory()->embeddingsProvider(ProviderConnectionFixtures::ollama(), 'unknown-model');
     }
 
+    #[Group('knowledge-base')]
     public function testLocatorWrapsTheFakeWithTheModelPrefixes(): void
     {
         $factory = $this->factory();
@@ -76,6 +78,7 @@ class EmbeddingSeamTest extends KernelTestCase
         $recorder->assertEmbeddedText('Represent this sentence for searching relevant passages: hallo', 'mxbai-embed-large');
     }
 
+    #[Group('knowledge-base')]
     public function testLocatorKeepsOneProviderPerConnectionAndModel(): void
     {
         $factory = $this->factory();
@@ -109,6 +112,7 @@ class EmbeddingSeamTest extends KernelTestCase
      * @param \Closure(): \Dmstr\ApiConfiguration\Entity\ApiConfiguration $connection
      */
     #[\PHPUnit\Framework\Attributes\DataProvider('unusableConnections')]
+    #[Group('knowledge-base')]
     public function testLocatorRefusesAnUnusableConnection(\Closure $connection, string $reason): void
     {
         $factory = $this->factory();

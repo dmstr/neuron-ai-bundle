@@ -16,6 +16,7 @@ use Dmstr\NeuronAiBundle\Entity\Collection;
 use Dmstr\NeuronAiBundle\Entity\Refs\ProviderModel;
 use Dmstr\NeuronAiBundle\Provider\ProviderModelReferenceException;
 use Dmstr\NeuronAiBundle\Testing\ProviderConnectionFixtures;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -26,6 +27,7 @@ use PHPUnit\Framework\TestCase;
  * into entry, connection, label and dimension, and ensures the index of
  * the label (not of the catalogue name).
  */
+#[Group('knowledge-base')]
 final class CollectionEmbeddingModelTest extends TestCase
 {
     use ProviderModelResolverStubTrait;

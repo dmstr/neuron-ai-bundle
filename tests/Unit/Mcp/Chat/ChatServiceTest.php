@@ -20,6 +20,7 @@ use Dmstr\NeuronAiBundle\Conversation\ContextRetriever;
 use Dmstr\NeuronAiBundle\Conversation\ForcedClose;
 use Dmstr\NeuronAiBundle\Conversation\Gate\GateClose;
 use Dmstr\NeuronAiBundle\Conversation\Gate\InjectionGuard;
+use Dmstr\NeuronAiBundle\Conversation\NoKnowledgeBaseContextSource;
 use Dmstr\NeuronAiBundle\Conversation\ProviderSelection;
 use Dmstr\NeuronAiBundle\Conversation\StructuredAnswerValidator;
 use Dmstr\NeuronAiBundle\Conversation\TurnRunner;
@@ -56,6 +57,7 @@ use NeuronAI\RAG\VectorStore\SearchRequest;
 use NeuronAI\Testing\RequestRecord;
 use NeuronAI\Tools\ProviderToolInterface;
 use NeuronAI\Tools\ToolInterface;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
@@ -627,6 +629,7 @@ final class ChatServiceTest extends TestCase
         $this->chatOn($this->service(), self::ask('Welche Farbe?'), mcpConnections: ['archive']);
     }
 
+    #[Group('knowledge-base')]
     public function testStatelessChatSendsTheBundleContextInstructionAndTheBundleCap(): void
     {
         $collection = self::collection();
@@ -639,6 +642,7 @@ final class ChatServiceTest extends TestCase
         self::assertSame("Bundle text.\n\n<context>\n[1] (unknown)\nTreffer 1\n\n[2] (unknown)\nTreffer 2\n</context>", $prompt);
     }
 
+    #[Group('knowledge-base')]
     public function testConfiguredChatSendsTheVersionContextInstructionAndLimits(): void
     {
         $collection = self::collection();
@@ -652,6 +656,7 @@ final class ChatServiceTest extends TestCase
         self::assertSame("Du bist hilfreich.\n\nVersion text.\n\n<context>\n[1] (unknown)\nTreffer 1\n</context>", $prompt);
     }
 
+    #[Group('knowledge-base')]
     public function testConfiguredChatOfALegacyVersionKeepsTheLegacyPrompt(): void
     {
         $collection = self::collection();
@@ -667,6 +672,7 @@ final class ChatServiceTest extends TestCase
         self::assertStringContainsString('Use the following context from the knowledge collections to answer.', $prompt);
     }
 
+    #[Group('knowledge-base')]
     public function testConfiguredChatWithGatesRefusesBeforeRetrievalAndAnswer(): void
     {
         $collection = self::collection();
@@ -694,6 +700,7 @@ final class ChatServiceTest extends TestCase
         self::assertSame(InjectionGuard::SYSTEM_PROMPT, $recorded[0]->systemPrompt?->getContent());
     }
 
+    #[Group('knowledge-base')]
     public function testConfiguredChatWithoutGatesNeverRunsTheGuardOfTheVersion(): void
     {
         $collection = self::collection();
@@ -710,6 +717,7 @@ final class ChatServiceTest extends TestCase
         self::assertStringNotContainsString(InjectionGuard::MARKER, (string) json_encode(array_map(static fn (object $m): mixed => $m->getContent(), $recorded[0]->messages)));
     }
 
+    #[Group('knowledge-base')]
     public function testConfiguredChatWithAPassingGuardAnswersAndCountsTheGuard(): void
     {
         $collection = self::collection();
@@ -844,7 +852,7 @@ final class ChatServiceTest extends TestCase
     }
 
     /**
-     * @param list<Document>  $hits       the store's answer to every vector search; [] = a store that is never queried
+     * @param list<Document>  $hits       the store's answer to every vector search; [] without $collection = no store
      * @param Collection|null $collection the collection an agent configuration references by id
      */
     private function service(array $hits = [], int $maxChunks = 8, string $contextInstruction = ContextRetriever::DEFAULT_INSTRUCTION, ?Collection $collection = null, ?AuthorizationCheckerInterface $authorizationChecker = null): ChatService
@@ -858,10 +866,33 @@ final class ChatServiceTest extends TestCase
         $uuidResolver = $this->createStub(UuidResolver::class);
         $uuidResolver->method('findByPartialUuid')->willReturn(null);
 
+        return new ChatService(
+            new TurnRunner($this->factory, new StructuredAnswerValidator()),
+            $this->factory,
+            new McpConnectionResolver($entityManager, $iriConverter, $uuidResolver, $authorizationChecker),
+            new McpToolFactory($entityManager, $this->fake),
+            [] === $hits && null === $collection
+                // Without collections nothing is retrieved: the context
+                // source of a host without the knowledge base, so these
+                // tests need no vector store.
+                ? new NoKnowledgeBaseContextSource($contextInstruction)
+                : $this->contextRetriever($entityManager, $hits, $maxChunks, $contextInstruction, $collection),
+            $this->providerSelection(),
+            toolModelCheck: new ToolModelCheck(new ModelCapabilityCheck($this->catalogueEntityManager())),
+        );
+    }
+
+    /**
+     * The context retriever over a store that answers every search with
+     * $hits (collections are looked up by id); needs
+     * dmstr/neuron-pgvector-store.
+     *
+     * @param list<Document> $hits
+     */
+    private function contextRetriever(EntityManagerInterface $entityManager, array $hits, int $maxChunks, string $contextInstruction, ?Collection $collection): ContextRetriever
+    {
         $registry = new EmbeddingModelRegistry(['nomic-embed-text' => ['provider' => 'ollama', 'dimension' => 768]]);
-        // Without collections the store is never queried; with them it
-        // answers every search with $hits (collections are looked up by id).
-        $store = [] === $hits ? new PgVectorStore(new \PDO('sqlite::memory:')) : new class($hits) extends PgVectorStore {
+        $store = new class($hits) extends PgVectorStore {
             /**
              * @param list<Document> $hits
              */
@@ -888,15 +919,7 @@ final class ChatServiceTest extends TestCase
             static fn (string $class, mixed $id): ?Collection => Collection::class === $class && null !== $collection && (string) $collection->getId() === (string) $id ? $collection : null,
         );
 
-        return new ChatService(
-            new TurnRunner($this->factory, new StructuredAnswerValidator()),
-            $this->factory,
-            new McpConnectionResolver($entityManager, $iriConverter, $uuidResolver, $authorizationChecker),
-            new McpToolFactory($entityManager, $this->fake),
-            new ContextRetriever($retriever, $contextEntityManager, $maxChunks, 6000, defaultInstruction: $contextInstruction),
-            $this->providerSelection(),
-            toolModelCheck: new ToolModelCheck(new ModelCapabilityCheck($this->catalogueEntityManager())),
-        );
+        return new ContextRetriever($retriever, $contextEntityManager, $maxChunks, 6000, defaultInstruction: $contextInstruction);
     }
 
     /**

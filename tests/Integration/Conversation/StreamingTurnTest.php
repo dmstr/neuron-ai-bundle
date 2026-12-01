@@ -550,6 +550,7 @@ final class StreamingTurnTest extends ApiTestCase
         self::assertNull($final->getError());
     }
 
+    #[Group('knowledge-base')]
     public function testRetrievedChunksLeadTheStreamAsSources(): void
     {
         $this->usesStore = true;

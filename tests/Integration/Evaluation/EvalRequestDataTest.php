@@ -188,6 +188,7 @@ final class EvalRequestDataTest extends ApiTestCase
         self::assertSame(2, $this->evalConversationCount());
     }
 
+    #[Group('knowledge-base')]
     public function testRetrievalOnlyRunIgnoresRequestDataWhileANormalRunFailsTheQuestion(): void
     {
         // The retrieval version has no startSchema: the variables of the

@@ -12,6 +12,7 @@ use Dmstr\NeuronAiBundle\Testing\ProviderConnectionFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\InMemoryReindexSource;
 use Dmstr\NeuronAiBundle\Tests\Support\ReindexTestTrait;
 use Dmstr\SymfonyJobQueue\Entity\Job;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -20,6 +21,7 @@ use PHPUnit\Framework\TestCase;
  * delegation to a real reindexer (with in-memory fakes) including
  * progress and resultData.
  */
+#[Group('knowledge-base')]
 final class CollectionReindexJobProcessorTest extends TestCase
 {
     use ReindexTestTrait;

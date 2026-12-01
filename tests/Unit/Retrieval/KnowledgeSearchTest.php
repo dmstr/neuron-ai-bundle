@@ -7,7 +7,6 @@ declare(strict_types=1);
 namespace Dmstr\NeuronAiBundle\Tests\Unit\Retrieval;
 
 use Dmstr\NeuronAiBundle\Conversation\ContextChunk;
-use Dmstr\NeuronAiBundle\Embeddings\EmbeddingDocumentSchema;
 use Dmstr\NeuronAiBundle\Embeddings\EmbeddingModelRegistry;
 use Dmstr\NeuronAiBundle\Embeddings\EmbeddingsProviderLocator;
 use Dmstr\NeuronAiBundle\Entity\Collection;
@@ -17,12 +16,11 @@ use Dmstr\NeuronAiBundle\Retrieval\KnowledgeSearch;
 use Dmstr\NeuronAiBundle\Retrieval\UnknownCollectionReferenceException;
 use Dmstr\NeuronAiBundle\Testing\FakeProviderFactory;
 use Dmstr\NeuronAiBundle\Testing\ProviderConnectionFixtures;
-use Dmstr\NeuronPgvectorStore\PgVectorStore;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\EntityRepository;
 use Doctrine\ORM\Query;
 use NeuronAI\RAG\Document;
-use NeuronAI\RAG\VectorStore\SearchRequest;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Uid\Uuid;
 
@@ -34,6 +32,7 @@ use Symfony\Component\Uid\Uuid;
  * provider factory records the query embeddings, and a stubbed entity
  * manager knows the collections of {@see $all}; name queries are counted.
  */
+#[Group('knowledge-base')]
 final class KnowledgeSearchTest extends TestCase
 {
     private EmbeddingModelRegistry $registry;
@@ -245,41 +244,6 @@ final class KnowledgeSearchTest extends TestCase
         );
 
         return new KnowledgeSearch($retriever, new CollectionReferenceResolver($entityManager));
-    }
-}
-
-/**
- * Store double: answers every vector search with the scripted hits whose
- * collection_id matches the scoped filter (all of them without one), cut
- * to the scoped top-k, and records the query. The in-memory SQLite
- * connection is never used.
- */
-final class KnowledgeSearchStore extends PgVectorStore
-{
-    /**
-     * @param \ArrayObject<int, array<string, mixed>> $calls shared by all clones
-     * @param list<Document>                          $hits
-     */
-    public function __construct(
-        private readonly \ArrayObject $calls,
-        private readonly array $hits,
-    ) {
-        parent::__construct(new \PDO('sqlite::memory:'), 'embedding', schema: EmbeddingDocumentSchema::schema());
-    }
-
-    public function search(SearchRequest $request): iterable
-    {
-        $this->calls[] = ['model' => $this->model, 'filters' => $this->filters, 'topK' => $request->topK ?? $this->topK];
-
-        $hits = [];
-        foreach ($this->hits as $document) {
-            if (isset($this->filters['collection_id']) && $document->getMetadata()['collection_id'] !== $this->filters['collection_id']) {
-                continue;
-            }
-            $hits[] = clone $document;
-        }
-
-        return \array_slice($hits, 0, $this->topK);
     }
 }
 

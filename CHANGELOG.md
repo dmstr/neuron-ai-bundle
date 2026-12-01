@@ -4,6 +4,23 @@
 
 All notable changes to this bundle. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/) and come from the Git tags.
 
+## [Unreleased]
+
+### Changed
+
+- **Breaking:** dmstr/neuron-pgvector-store moves from `require` to `require-dev` and `suggest`, and the knowledge base loads only when the package is installed. A host application that uses the knowledge base on PostgreSQL has to require `dmstr/neuron-pgvector-store` itself; existing hosts raise their constraint on this bundle to `^0.3`.
+- Without dmstr/neuron-pgvector-store the bundle registers no vector store, embedding (locator, index manager, `neuron:embedding:index:sync`), retrieval, reindex, collection lock or knowledge MCP service; `Entity\Collection` stays ORM-mapped but is no API resource, so `/api/admin/collections` has no route and no OpenAPI path; the host needs no alias for `Reindex\ReindexSourceInterface`; the turn runtime runs on `Conversation\NoKnowledgeBaseContextSource`, without retrieval.
+- Without dmstr/neuron-pgvector-store every request that names knowledge collections answers 422 (`Knowledge\KnowledgeBaseUnavailableException`) instead of running without retrieval: agent candidates and publish, conversation creation, anonymous releases, turns on a pinned agent version, evaluation starts and stateless chats.
+- With dmstr/neuron-pgvector-store installed and a default Doctrine connection that is not PostgreSQL, the kernel refuses to boot with a `\LogicException` that names the platform.
+- The turn runtime (chat, conversations, evaluation) depends on `Conversation\ContextSourceInterface` instead of `Conversation\ContextRetriever`. No behaviour change with the knowledge base installed.
+- The PHPUnit suites and the GitHub Action run in two forms: with dmstr/neuron-pgvector-store on PostgreSQL with pgvector, and with the package removed on PostgreSQL without the extension. Tests that need the knowledge base are in the group `knowledge-base`, which the run without the package excludes.
+
+### Added
+
+- `Knowledge\KnowledgeBaseAvailability` (whether the knowledge base is installed, and the one rejection of named collections without it) and `Knowledge\KnowledgeBaseUnavailableException` (422).
+- `Conversation\ContextSourceInterface`, the port of the turn runtime for the context of a turn, implemented by `Conversation\ContextRetriever` and, without the knowledge base, `Conversation\NoKnowledgeBaseContextSource`.
+- `Conversation\ContextInstructions`, the context instructions independent of any knowledge source (`ContextRetriever` keeps its constants as aliases), and `Entity\KeywordLanguages`, the allowed keyword languages of a collection without the store package.
+
 ## [0.2.0] - 2026-11-28
 
 ### Added
@@ -48,5 +65,6 @@ Initial public release.
 - `symfony/lock` is required (no longer optional): the creation limit of anonymous conversations, the artifact quota and the `neuron` schedule use `lock.factory`.
 - Suggested: `phpunit/phpunit` for the test helpers in `src/Testing/`, `dmstr/mcp-endpoint-bundle` for the RAG tools, `lexik/jwt-authentication-bundle` for JWT authentication next to capability tokens.
 
+[Unreleased]: https://github.com/dmstr/neuron-ai-bundle/compare/0.2.0...HEAD
 [0.2.0]: https://github.com/dmstr/neuron-ai-bundle/releases/tag/0.2.0
 [0.1.0]: https://github.com/dmstr/neuron-ai-bundle/releases/tag/0.1.0

@@ -8,6 +8,7 @@ namespace Dmstr\NeuronAiBundle\Tests\Integration;
 
 use ApiPlatform\State\SerializerContextBuilderInterface;
 use Dmstr\NeuronAiBundle\Entity\Collection;
+use PHPUnit\Framework\Attributes\Group;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Routing\RouterInterface;
@@ -26,6 +27,7 @@ use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
  * warning in the test code, which `phpunit.dist.xml` does not count
  * (`restrictWarnings`, issues of src/ only).
  */
+#[Group('knowledge-base')]
 final class SerializerNullValuesTest extends KernelTestCase
 {
     private const string UNLOCK = '/api/admin/collections/0199aa00-0000-7000-8000-000000000001/unlock';

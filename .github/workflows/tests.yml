@@ -16,11 +16,23 @@ jobs:
       fail-fast: false
       matrix:
         php: ["8.5"]
-    name: PHPUnit (PHP ${{ matrix.php }})
+        # dmstr/neuron-pgvector-store is a require-dev and a suggest: the
+        # suites run with it (knowledge base, PostgreSQL with pgvector) and
+        # with it removed (no knowledge base, PostgreSQL without the
+        # extension, the group knowledge-base excluded).
+        store: [installed, removed]
+        include:
+          - store: installed
+            database-image: pgvector/pgvector:0.8.6-pg16
+            phpunit-options: ""
+          - store: removed
+            database-image: postgres:16
+            phpunit-options: --exclude-group knowledge-base
+    name: PHPUnit (PHP ${{ matrix.php }}, store ${{ matrix.store }})
 
     services:
       postgres:
-        image: pgvector/pgvector:0.8.6-pg16
+        image: ${{ matrix.database-image }}
         env:
           POSTGRES_USER: app
           POSTGRES_PASSWORD: app
@@ -49,8 +61,24 @@ jobs:
 
       - run: composer install --no-interaction --no-progress
 
-      - name: Unit tests
-        run: vendor/bin/phpunit --testsuite unit
+      # Not just switched off: the package is not installed at all, as in a
+      # host application without the knowledge base.
+      - name: Remove dmstr/neuron-pgvector-store
+        if: matrix.store == 'removed'
+        run: composer remove --dev dmstr/neuron-pgvector-store --no-interaction --no-progress
 
-      - name: Integration tests (kernel and PostgreSQL with pgvector)
-        run: vendor/bin/phpunit --testsuite integration
+      - name: Check that dmstr/neuron-pgvector-store is not installed
+        if: matrix.store == 'removed'
+        run: |
+          if composer show dmstr/neuron-pgvector-store; then
+            echo "::error::dmstr/neuron-pgvector-store is still installed"
+            exit 1
+          fi
+
+      - name: Unit tests
+        run: vendor/bin/phpunit --testsuite unit ${{ matrix.phpunit-options }}
+
+      - name: Integration tests (kernel and database)
+        run: vendor/bin/phpunit --testsuite integration ${{ matrix.phpunit-options }}
+
+# - revised 2026-12-01 (matrix: store installed and removed)

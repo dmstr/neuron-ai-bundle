@@ -63,6 +63,7 @@ use PHPUnit\Framework\Attributes\Group;
  * migrated test database (CI only).
  */
 #[Group('database')]
+#[Group('knowledge-base')]
 final class InjectionGuardTurnTest extends ApiTestCase
 {
     use StreamTestSupport {

@@ -12,17 +12,15 @@ use Dmstr\NeuronAiBundle\Conversation\ContextRetriever;
 use Dmstr\NeuronAiBundle\Conversation\StructuredAnswerValidator;
 use Dmstr\NeuronAiBundle\Conversation\TurnRequest;
 use Dmstr\NeuronAiBundle\Conversation\TurnRunner;
-use Dmstr\NeuronAiBundle\Embeddings\EmbeddingDocumentSchema;
 use Dmstr\NeuronAiBundle\Embeddings\EmbeddingModelRegistry;
 use Dmstr\NeuronAiBundle\Embeddings\EmbeddingsProviderLocator;
 use Dmstr\NeuronAiBundle\Entity\Collection;
 use Dmstr\NeuronAiBundle\Retrieval\CollectionRetriever;
 use Dmstr\NeuronAiBundle\Testing\FakeProviderFactory;
 use Dmstr\NeuronAiBundle\Testing\ProviderConnectionFixtures;
-use Dmstr\NeuronPgvectorStore\PgVectorStore;
 use Doctrine\ORM\EntityManagerInterface;
 use NeuronAI\RAG\Document;
-use NeuronAI\RAG\VectorStore\SearchRequest;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 use Symfony\Component\Uid\Uuid;
@@ -38,6 +36,7 @@ use Symfony\Component\Uid\Uuid;
  * versions) the version's chunk count and character budget
  * replace the bundle cap.
  */
+#[Group('knowledge-base')]
 final class ContextCapTest extends TestCase
 {
     private EmbeddingModelRegistry $registry;
@@ -239,31 +238,6 @@ final class ContextCapTest extends TestCase
         }
 
         return $documents;
-    }
-}
-
-/**
- * Store double answering every search with the scripted hits, cut to the
- * requested top-k. The in-memory SQLite connection is never used.
- */
-final class CapTestVectorStore extends PgVectorStore
-{
-    /**
-     * @param \Closure(): list<Document> $hits
-     */
-    public function __construct(private readonly \Closure $hits)
-    {
-        parent::__construct(new \PDO('sqlite::memory:'), 'embedding', schema: EmbeddingDocumentSchema::schema());
-    }
-
-    public function search(SearchRequest $request): iterable
-    {
-        $hits = [];
-        foreach (($this->hits)() as $document) {
-            $hits[] = (clone $document)->addMetadata('model', (string) $this->model);
-        }
-
-        return \array_slice($hits, 0, $request->topK ?? $this->topK);
     }
 }
 

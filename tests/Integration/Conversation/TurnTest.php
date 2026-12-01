@@ -433,6 +433,7 @@ final class TurnTest extends ApiTestCase
         self::assertStringContainsString('Respond ONLY with a single JSON object', (string) $this->factory()->getChatProvider()->getRecorded()[0]->systemPrompt?->getContent());
     }
 
+    #[Group('knowledge-base')]
     public function testCollectionContextIsSentAndReportedAsSources(): void
     {
         $this->usesStore = true;
