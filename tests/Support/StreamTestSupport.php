@@ -469,7 +469,8 @@ trait StreamTestSupport
     /**
      * An anonymous conversation created through the public endpoint from
      * a release with an agent named $name, whose candidate is $configuration
-     * (the `anthropic` fixture connection) and a new collection at retrieval depth 3,
+     * (the `anthropic` fixture connection) and, with the knowledge base, a
+     * new collection at retrieval depth 3 ({@see fixtureRetrieval()}),
      * published through the API on the shared client. The caller cleans up
      * with {@see AnonymousFixtures::cleanUp()}.
      *
@@ -482,11 +483,10 @@ trait StreamTestSupport
     {
         // The candidate names the fixture connection; the publish below resolves it.
         ConversationConnections::anthropic();
-        $collection = AgentFixtures::collection($slug);
         $created = AgentFixtures::send($this->client, 'POST', AgentFixtures::AGENTS, AgentFixtures::ADMIN, [
             'name' => $name,
             'slug' => AgentFixtures::PREFIX.$slug,
-            'candidate' => AgentFixtures::validCandidate($configuration + ['collections' => [$collection->getName()], 'retrievalDepth' => 3]),
+            'candidate' => AgentFixtures::validCandidate($configuration + self::fixtureRetrieval($slug, byName: true)),
         ]);
         self::assertSame(201, $created->getStatusCode(), $created->getContent(false));
         $published = AgentFixtures::send($this->client, 'POST', AgentFixtures::AGENTS.'/'.$created->toArray()['id'].'/publish', AgentFixtures::ADMIN);
@@ -534,9 +534,9 @@ trait StreamTestSupport
 
     /**
      * The configuration of a fixture version: the candidate defaults with the
-     * `anthropic` fixture connection (full id) and its model, a new
-     * collection named $collection (after the prefix of
-     * {@see AgentFixtures}) at retrieval depth 3, plus $keys.
+     * `anthropic` fixture connection (full id) and its model, with the
+     * knowledge base a new collection named $collection at retrieval
+     * depth 3 ({@see fixtureRetrieval()}), plus $keys.
      *
      * @param array<string, mixed> $keys
      *
@@ -544,9 +544,27 @@ trait StreamTestSupport
      */
     private function agentVersionConfiguration(string $collection, array $keys): array
     {
-        $created = AgentFixtures::collection($collection);
+        return $keys + ['model' => ConversationConnections::modelId()] + self::fixtureRetrieval($collection) + Agent::candidateDefaults();
+    }
 
-        return $keys + ['model' => ConversationConnections::modelId(), 'collections' => [$created->getId()->toRfc4122()], 'retrievalDepth' => 3] + Agent::candidateDefaults();
+    /**
+     * The retrieval keys of a fixture agent: a new collection named $name
+     * (after the prefix of {@see AgentFixtures}), referenced by full id or,
+     * with $byName, by name, at retrieval depth 3. Without the knowledge
+     * base ({@see TestKernel::knowledgeBaseInstalled()}) none: a collection
+     * cannot be stored there (its embedding dimension is filled by the
+     * store package) and a version that names one is refused with 422.
+     *
+     * @return array<string, mixed>
+     */
+    private static function fixtureRetrieval(string $name, bool $byName = false): array
+    {
+        if (!TestKernel::knowledgeBaseInstalled()) {
+            return [];
+        }
+        $collection = AgentFixtures::collection($name);
+
+        return ['collections' => [$byName ? $collection->getName() : $collection->getId()->toRfc4122()], 'retrievalDepth' => 3];
     }
 
     /**
@@ -624,3 +642,4 @@ trait StreamTestSupport
 }
 
 // - revised 2026-12-01 (store table truncated only when it exists)
+// - revised 2026-12-01 (fixture agents get a collection only with the knowledge base)

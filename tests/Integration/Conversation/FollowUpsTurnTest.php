@@ -56,8 +56,9 @@ use PHPUnit\Framework\Attributes\Group;
  * follow-up call comes after the answer call of a turn, and after the
  * guard call when the guard is on). Fixture versions are written through
  * the entity manager ({@see StreamTestSupport::storeAgentVersion()}), each
- * with an empty collection at retrieval depth 3, so the follow-up call has
- * no context. Needs the migrated test database (CI only).
+ * with an empty collection at retrieval depth 3 when the knowledge base is
+ * installed and without collections otherwise, so the follow-up call has
+ * no context in both forms. Needs the migrated test database (CI only).
  */
 #[Group('database')]
 final class FollowUpsTurnTest extends ApiTestCase
@@ -353,7 +354,8 @@ final class FollowUpsTurnTest extends ApiTestCase
 
     /**
      * An enabled agent `Wächter` with `followUps` on (plus $keys) as its
-     * current version 1, with an empty collection at retrieval depth 3.
+     * current version 1, with an empty collection at retrieval depth 3 (with
+     * the knowledge base, {@see StreamTestSupport::agentVersionConfiguration()}).
      *
      * @param array<string, mixed> $keys
      */
@@ -366,7 +368,7 @@ final class FollowUpsTurnTest extends ApiTestCase
      * The last provider request since $marks is the follow-up call of a
      * turn in $language on $question: its system prompt, no tools and one
      * user message with the answer, the language and the marker line (no
-     * context: the collection is empty).
+     * context: the collection is empty or there is none).
      *
      * @param array{int, int} $marks
      */
@@ -438,3 +440,5 @@ final class FollowUpsTurnTest extends ApiTestCase
         return $records[array_key_last($records)];
     }
 }
+
+// - revised 2026-12-01 (fixture versions without a collection when the knowledge base is missing)
