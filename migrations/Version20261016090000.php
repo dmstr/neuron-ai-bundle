@@ -51,7 +51,7 @@ final class Version20261016090000 extends AbstractMigration
             // exceeds the 3072 bytes of an InnoDB index.
             $table->addUniqueIndex(['owner_subject', 'path_lower'], 'uniq_neuron_artifact_owner_path_lower');
         }
-        // TODO: MySQL equivalent of uniq_neuron_artifact_owner_path_lower (added by a later migration with the MySQL mapping work)
+        // The MySQL equivalent of uniq_neuron_artifact_owner_path_lower is added by Version20261201212304.
         $table->addIndex(['conversation_id'], 'idx_neuron_artifact_conversation');
         $table->addForeignKeyConstraint('neuron_conversation', ['conversation_id'], ['id'], ['onDelete' => 'SET NULL'], 'FK_936408169AC0396');
     }

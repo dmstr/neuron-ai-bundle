@@ -125,8 +125,11 @@ class EvalQuestion
     #[Groups([self::GROUP_READ])]
     private Uuid $id;
 
-    /** Stable identifier of the question in import files, e.g. `support.opening-hours`. */
-    #[ORM\Column(type: Types::STRING, length: self::MAX_KEY_LENGTH)]
+    /**
+     * Stable identifier of the question in import files, e.g. `support.opening-hours`.
+     * The column name is quoted: `key` is a reserved word in MySQL.
+     */
+    #[ORM\Column(name: '`key`', type: Types::STRING, length: self::MAX_KEY_LENGTH)]
     #[Assert\NotBlank]
     #[Assert\Length(max: self::MAX_KEY_LENGTH)]
     #[Assert\Regex(pattern: self::KEY_PATTERN, message: 'The key may only contain lowercase letters, digits, dots, underscores and dashes and must start with a letter or digit.')]

@@ -224,9 +224,11 @@ class Message
     private ?Uuid $connectionId = null;
 
     /**
+     * The column name is quoted: `usage` is a reserved word in MySQL.
+     *
      * @var array<string, int|null>|null
      */
-    #[ORM\Column(type: Types::JSON, nullable: true)]
+    #[ORM\Column(name: '`usage`', type: Types::JSON, nullable: true)]
     #[Groups([self::GROUP_READ])]
     private ?array $usage = null;
 

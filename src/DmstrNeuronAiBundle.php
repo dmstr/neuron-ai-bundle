@@ -36,6 +36,7 @@ use Dmstr\NeuronAiBundle\Command\ProviderConnectionSeedCommand;
 use Dmstr\NeuronAiBundle\Doctrine\CollectionEmbeddingListener;
 use Dmstr\NeuronAiBundle\Doctrine\CollectionLockListener;
 use Dmstr\NeuronAiBundle\Doctrine\ExcludeStoreTableListener;
+use Dmstr\NeuronAiBundle\Doctrine\MySqlSchemaListener;
 use Dmstr\NeuronAiBundle\Doctrine\ProviderConnectionDeleteGuard;
 use Dmstr\NeuronAiBundle\Document\Chunker\MarkdownChunker;
 use Dmstr\NeuronAiBundle\Document\Extractor\ExtractorRegistry;
@@ -446,6 +447,11 @@ class DmstrNeuronAiBundle extends AbstractBundle
         // `ollama` connection. There is no default model.
         $services->set(EmbeddingModelRegistry::class)
             ->args([$config['embeddings']['models']]);
+
+        // On MySQL: the generated key columns, their indexes and the binary
+        // collations of the migrations in the ORM's schema; inert elsewhere.
+        $services->set(MySqlSchemaListener::class)
+            ->tag('doctrine.event_listener', ['event' => 'postGenerateSchema']);
 
         // --- Knowledge base ---------------------------------------------------
         // Collections, embeddings, vector store, retrieval, reindex, lock and

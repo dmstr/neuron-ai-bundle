@@ -62,8 +62,8 @@ final class Version20261013210000 extends AbstractMigration
         $version->addColumn('kind', Types::STRING, ['length' => 16, 'default' => 'published']);
         $version->addColumn('candidate_hash', Types::STRING, ['length' => 64, 'notnull' => false]);
         $version->dropIndex('uniq_neuron_agent_version_agent_number');
-        // TODO: MySQL equivalent of uniq_neuron_agent_version_agent_number (added by a later migration with the MySQL mapping work)
-        // TODO: MySQL equivalent of uniq_neuron_agent_version_agent_hash (added by a later migration with the MySQL mapping work)
+        // The MySQL equivalents of uniq_neuron_agent_version_agent_number and
+        // uniq_neuron_agent_version_agent_hash are added by Version20261201212304.
     }
 
     public function down(Schema $schema): void
