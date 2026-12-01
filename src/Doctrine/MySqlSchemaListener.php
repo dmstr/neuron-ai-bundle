@@ -38,13 +38,17 @@ use Doctrine\ORM\Tools\Event\GenerateSchemaEventArgs;
  *   `path_lower`. Writers upsert against this key
  *   (`INSERT ... ON DUPLICATE KEY UPDATE`) and never set the hash.
  *
- * The text columns of the unique keys get the collation
- * {@see self::COLLATION}: PostgreSQL compares them byte by byte, MySQL's
- * defaults (`utf8mb4_unicode_ci`, `utf8mb4_0900_ai_ci`) ignore case and
- * accents, and the `*_unicode_ci` and `utf8mb4_bin` collations also ignore
- * trailing spaces (PAD SPACE). `utf8mb4_0900_bin` compares the bytes and is
- * NO PAD, so two values are equal on MySQL exactly when they are equal on
- * PostgreSQL. `path_lower` is part of the artifact key as well, although
+ * The text columns of the unique keys and the user identifiers that decide
+ * ownership by equality (the owner filter of conversations, the owner
+ * subjects of replays, evaluation runs and artifacts, the submitter of
+ * feedback) get the collation {@see self::COLLATION}: PostgreSQL compares
+ * them byte by byte, MySQL's defaults (`utf8mb4_unicode_ci`,
+ * `utf8mb4_0900_ai_ci`) ignore case and accents, and the `*_unicode_ci` and
+ * `utf8mb4_bin` collations also ignore trailing spaces (PAD SPACE).
+ * `utf8mb4_0900_bin` compares the bytes and is NO PAD, so two values are
+ * equal on MySQL exactly when they are equal on PostgreSQL; with the
+ * default collation `Alice` and `alice` would see each other's
+ * conversations. `path_lower` is part of the artifact key as well, although
  * the index holds its hash: lookups by `(owner_subject, path_lower)` must
  * find the row the key considers equal.
  *
@@ -60,7 +64,8 @@ final class MySqlSchemaListener
     public const string COLLATION = 'utf8mb4_0900_bin';
 
     /**
-     * The text columns of the unique keys, table => columns.
+     * The text columns of the unique keys and the owner subjects, table =>
+     * columns.
      *
      * @var array<string, list<string>>
      */
@@ -68,7 +73,11 @@ final class MySqlSchemaListener
         'neuron_agent' => ['slug'],
         'neuron_artifact' => ['owner_subject', 'path_lower'],
         'neuron_collection' => ['name'],
+        'neuron_conversation' => ['owner_subject'],
+        'neuron_conversation_replay' => ['owner_subject'],
         'neuron_eval_question' => ['key'],
+        'neuron_eval_run' => ['owner_subject'],
+        'neuron_feedback' => ['subject'],
         'neuron_mcp_tool' => ['name'],
         'neuron_provider_model' => ['name'],
     ];

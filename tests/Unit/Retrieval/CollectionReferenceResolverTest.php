@@ -10,6 +10,10 @@ use Dmstr\NeuronAiBundle\Entity\Collection;
 use Dmstr\NeuronAiBundle\Retrieval\CollectionReferenceResolver;
 use Dmstr\NeuronAiBundle\Retrieval\UnknownCollectionReferenceException;
 use Doctrine\DBAL\ArrayParameterType;
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Platforms\AbstractPlatform;
+use Doctrine\DBAL\Platforms\MySQL80Platform;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\EntityRepository;
 use Doctrine\ORM\Query;
@@ -91,6 +95,23 @@ final class CollectionReferenceResolverTest extends TestCase
         self::assertSame(ArrayParameterType::STRING, $this->nameQueries[0]['type']);
     }
 
+    /**
+     * MySQL stores UUIDs as BINARY(16): the ids are bound as their 16 bytes,
+     * the result maps back to RFC 4122 ids.
+     */
+    public function testNamesByIdsBindsTheBinaryIdsOnMySql(): void
+    {
+        $handbook = $this->known('handbuch');
+        $gone = Uuid::v4();
+
+        $names = $this->resolver(new MySQL80Platform())->namesByIds([strtoupper((string) $handbook->getId()), $gone->toRfc4122()]);
+
+        self::assertSame([$handbook->getId()->toRfc4122() => 'handbuch'], $names);
+        self::assertCount(1, $this->nameQueries);
+        self::assertSame([$handbook->getId()->toBinary(), $gone->toBinary()], $this->nameQueries[0]['ids']);
+        self::assertSame(ArrayParameterType::STRING, $this->nameQueries[0]['type']);
+    }
+
     public function testNamesByIdsWithoutValidIdsRunsNoQuery(): void
     {
         self::assertSame([], $this->resolver()->namesByIds([null, '', 'no-uuid']));
@@ -105,8 +126,12 @@ final class CollectionReferenceResolverTest extends TestCase
         return $collection;
     }
 
-    private function resolver(): CollectionReferenceResolver
+    private function resolver(AbstractPlatform $platform = new PostgreSQLPlatform()): CollectionReferenceResolver
     {
+        $database = $this->createStub(Connection::class);
+        $database->method('getDatabasePlatform')->willReturn($platform);
+        $binary = $platform instanceof MySQL80Platform;
+
         $repository = $this->createStub(EntityRepository::class);
         $repository->method('findOneBy')->willReturnCallback(function (array $criteria): ?Collection {
             foreach ($this->known as $collection) {
@@ -120,6 +145,7 @@ final class CollectionReferenceResolverTest extends TestCase
 
         $entityManager = $this->createStub(EntityManagerInterface::class);
         $entityManager->method('getRepository')->willReturn($repository);
+        $entityManager->method('getConnection')->willReturn($database);
         $entityManager->method('find')->willReturnCallback(function (string $class, mixed $id): ?Collection {
             foreach ($this->known as $collection) {
                 if (Collection::class === $class && $id instanceof Uuid && $collection->getId()->equals($id)) {
@@ -129,18 +155,19 @@ final class CollectionReferenceResolverTest extends TestCase
 
             return null;
         });
-        $entityManager->method('createQuery')->willReturnCallback(function (string $dql): Query {
+        $entityManager->method('createQuery')->willReturnCallback(function (string $dql) use ($binary): Query {
             $query = $this->createStub(Query::class);
             $query->method('setParameter')->willReturnCallback(function (string $key, mixed $value, mixed $type = null) use ($dql, $query): Query {
                 $this->nameQueries[] = ['dql' => $dql, 'ids' => $value, 'type' => $type];
 
                 return $query;
             });
-            $query->method('getArrayResult')->willReturnCallback(function (): array {
+            $query->method('getArrayResult')->willReturnCallback(function () use ($binary): array {
                 $ids = end($this->nameQueries)['ids'];
                 $rows = [];
                 foreach ($this->known as $collection) {
-                    if (\in_array($collection->getId()->toRfc4122(), $ids, true)) {
+                    $id = $binary ? $collection->getId()->toBinary() : $collection->getId()->toRfc4122();
+                    if (\in_array($id, $ids, true)) {
                         $rows[] = ['id' => $collection->getId(), 'name' => $collection->getName()];
                     }
                 }

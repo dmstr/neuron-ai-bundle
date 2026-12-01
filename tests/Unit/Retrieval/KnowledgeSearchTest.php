@@ -16,6 +16,8 @@ use Dmstr\NeuronAiBundle\Retrieval\KnowledgeSearch;
 use Dmstr\NeuronAiBundle\Retrieval\UnknownCollectionReferenceException;
 use Dmstr\NeuronAiBundle\Testing\FakeProviderFactory;
 use Dmstr\NeuronAiBundle\Testing\ProviderConnectionFixtures;
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\EntityRepository;
 use Doctrine\ORM\Query;
@@ -194,8 +196,13 @@ final class KnowledgeSearchTest extends TestCase
             return null;
         });
 
+        // The name lookup binds the collection ids for the platform.
+        $database = $this->createStub(Connection::class);
+        $database->method('getDatabasePlatform')->willReturn(new PostgreSQLPlatform());
+
         $entityManager = $this->createStub(EntityManagerInterface::class);
         $entityManager->method('getRepository')->willReturn($repository);
+        $entityManager->method('getConnection')->willReturn($database);
         $entityManager->method('find')->willReturnCallback(function (string $class, mixed $id) use ($connection): ?object {
             if (Collection::class === $class) {
                 foreach ($this->all as $collection) {

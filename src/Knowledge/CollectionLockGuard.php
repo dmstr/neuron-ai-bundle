@@ -8,6 +8,7 @@ namespace Dmstr\NeuronAiBundle\Knowledge;
 
 use Dmstr\NeuronAiBundle\Entity\Collection;
 use Doctrine\DBAL\Connection;
+use Symfony\Bridge\Doctrine\Types\UuidType;
 
 /**
  * The lock check for every write path of a collection's content (ingest,
@@ -52,7 +53,8 @@ final class CollectionLockGuard
     {
         $lockedAt = $this->connection->fetchOne(
             'SELECT locked_at FROM neuron_collection WHERE id = :id',
-            ['id' => $collection->getId()->toRfc4122()],
+            ['id' => $collection->getId()],
+            ['id' => UuidType::NAME],
         );
 
         // false: no row (new collection); null: unlocked.

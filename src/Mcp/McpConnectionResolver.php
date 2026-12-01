@@ -10,6 +10,7 @@ use ApiPlatform\Metadata\Exception\ExceptionInterface as ApiPlatformException;
 use ApiPlatform\Metadata\IriConverterInterface;
 use Dmstr\ApiConfiguration\Entity\ApiConfiguration;
 use Dmstr\ApiPlatformUtils\Service\UuidResolver;
+use Dmstr\NeuronAiBundle\Doctrine\ConnectionNames;
 use Dmstr\NeuronAiBundle\Security\Permissions;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
@@ -197,8 +198,10 @@ final class McpConnectionResolver
 
     private function findByName(string $name): ?ApiConfiguration
     {
-        $matches = $this->entityManager->getRepository(ApiConfiguration::class)
-            ->findBy(['type' => McpExtension::NAME, 'name' => $name], null, 2);
+        // Without a limit: on MySQL the query also returns names that
+        // differ in case, accents or trailing spaces, which are dropped here.
+        $matches = ConnectionNames::exactly($this->entityManager->getRepository(ApiConfiguration::class)
+            ->findBy(['type' => McpExtension::NAME, 'name' => $name]), $name);
 
         if (\count($matches) > 1) {
             throw new UnprocessableEntityHttpException(\sprintf('MCP connection name "%s" is ambiguous.', $name));

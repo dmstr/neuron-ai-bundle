@@ -122,7 +122,11 @@ final class MySqlSchemaListenerTest extends TestCase
             'neuron_agent' => ['slug'],
             'neuron_artifact' => ['owner_subject', 'path_lower'],
             'neuron_collection' => ['name'],
+            'neuron_conversation' => ['owner_subject'],
+            'neuron_conversation_replay' => ['owner_subject'],
             'neuron_eval_question' => ['key'],
+            'neuron_eval_run' => ['owner_subject'],
+            'neuron_feedback' => ['subject'],
             'neuron_mcp_tool' => ['name'],
             'neuron_provider_model' => ['name'],
         ];
@@ -143,6 +147,37 @@ final class MySqlSchemaListenerTest extends TestCase
         self::assertSame($expected, $collated);
     }
 
+    /**
+     * Ownership is decided by equality on the subject columns (owner filter
+     * of conversations, owner subjects of replays, evaluation runs and
+     * artifacts, the submitter of feedback): every such column of a
+     * `neuron_*` table compares byte-wise on MySQL, a new one included.
+     */
+    public function testEveryOwnerSubjectColumnHasTheBinaryCollationOnMySql(): void
+    {
+        $subjects = [];
+        foreach ($this->schema(new MySQL80Platform(), true)->getTables() as $table) {
+            if (!str_starts_with($table->getName(), 'neuron_')) {
+                continue;
+            }
+            foreach ($table->getColumns() as $column) {
+                if (str_ends_with($column->getName(), 'subject')) {
+                    $subjects[] = $table->getName().'.'.$column->getName();
+                    self::assertSame('utf8mb4_0900_bin', $column->getPlatformOptions()['collation'] ?? null, $table->getName().'.'.$column->getName());
+                }
+            }
+        }
+        sort($subjects);
+
+        self::assertSame([
+            'neuron_artifact.owner_subject',
+            'neuron_conversation.owner_subject',
+            'neuron_conversation_replay.owner_subject',
+            'neuron_eval_run.owner_subject',
+            'neuron_feedback.subject',
+        ], $subjects);
+    }
+
     public function testMySqlCreateTableSqlDeclaresTheGeneratedColumnsIndexesAndCollations(): void
     {
         $sql = implode(";\n", $this->schema(new MySQL80Platform(), true)->toSql(new MySQL80Platform()));
@@ -159,6 +194,8 @@ final class MySqlSchemaListenerTest extends TestCase
             'slug VARCHAR(190) NOT NULL COLLATE `utf8mb4_0900_bin`',
             '`key` VARCHAR(100) NOT NULL COLLATE `utf8mb4_0900_bin`',
             'UNIQUE INDEX uniq_neuron_eval_question_key (`key`)',
+            'subject VARCHAR(255) NOT NULL COLLATE `utf8mb4_0900_bin`',
+            'INDEX idx_neuron_conversation_owner_subject (owner_subject)',
             '`usage` JSON DEFAULT NULL',
         ] as $fragment) {
             self::assertStringContainsString($fragment, $sql);
@@ -182,6 +219,7 @@ final class MySqlSchemaListenerTest extends TestCase
         self::assertSame("((kind)::text = 'published'::text)", $with->getTable('neuron_agent_version')->getIndex('uniq_neuron_agent_version_agent_number')->getOption('where'));
         self::assertSame(['owner_subject', 'path_lower'], $with->getTable('neuron_artifact')->getIndex('uniq_neuron_artifact_owner_path_lower')->getColumns());
         self::assertArrayNotHasKey('collation', $with->getTable('neuron_agent')->getColumn('slug')->getPlatformOptions());
+        self::assertArrayNotHasKey('collation', $with->getTable('neuron_conversation')->getColumn('owner_subject')->getPlatformOptions());
     }
 
     /**
@@ -205,7 +243,11 @@ final class MySqlSchemaListenerTest extends TestCase
             'ALTER TABLE neuron_agent MODIFY slug VARCHAR(190) NOT NULL COLLATE `utf8mb4_0900_bin`',
             'ALTER TABLE neuron_artifact MODIFY owner_subject VARCHAR(255) NOT NULL COLLATE `utf8mb4_0900_bin`, MODIFY path_lower VARCHAR(1024) NOT NULL COLLATE `utf8mb4_0900_bin`',
             'ALTER TABLE neuron_collection MODIFY name VARCHAR(190) NOT NULL COLLATE `utf8mb4_0900_bin`',
+            'ALTER TABLE neuron_conversation MODIFY owner_subject VARCHAR(190) NOT NULL COLLATE `utf8mb4_0900_bin`',
+            'ALTER TABLE neuron_conversation_replay MODIFY owner_subject VARCHAR(190) NOT NULL COLLATE `utf8mb4_0900_bin`',
             'ALTER TABLE neuron_eval_question MODIFY `key` VARCHAR(100) NOT NULL COLLATE `utf8mb4_0900_bin`',
+            'ALTER TABLE neuron_eval_run MODIFY owner_subject VARCHAR(190) NOT NULL COLLATE `utf8mb4_0900_bin`',
+            'ALTER TABLE neuron_feedback MODIFY subject VARCHAR(255) NOT NULL COLLATE `utf8mb4_0900_bin`',
             'ALTER TABLE neuron_mcp_tool MODIFY name VARCHAR(190) NOT NULL COLLATE `utf8mb4_0900_bin`',
             'ALTER TABLE neuron_provider_model MODIFY name VARCHAR(190) NOT NULL COLLATE `utf8mb4_0900_bin`',
             self::MIGRATION_ADD_GENERATED_ARTIFACT,
@@ -249,7 +291,11 @@ final class MySqlSchemaListenerTest extends TestCase
             'ALTER TABLE neuron_agent MODIFY slug VARCHAR(190) NOT NULL COLLATE `utf8mb4_unicode_ci`',
             'ALTER TABLE neuron_artifact MODIFY owner_subject VARCHAR(255) NOT NULL COLLATE `utf8mb4_unicode_ci`, MODIFY path_lower VARCHAR(1024) NOT NULL COLLATE `utf8mb4_unicode_ci`',
             'ALTER TABLE neuron_collection MODIFY name VARCHAR(190) NOT NULL COLLATE `utf8mb4_unicode_ci`',
+            'ALTER TABLE neuron_conversation MODIFY owner_subject VARCHAR(190) NOT NULL COLLATE `utf8mb4_unicode_ci`',
+            'ALTER TABLE neuron_conversation_replay MODIFY owner_subject VARCHAR(190) NOT NULL COLLATE `utf8mb4_unicode_ci`',
             'ALTER TABLE neuron_eval_question MODIFY `key` VARCHAR(100) NOT NULL COLLATE `utf8mb4_unicode_ci`',
+            'ALTER TABLE neuron_eval_run MODIFY owner_subject VARCHAR(190) NOT NULL COLLATE `utf8mb4_unicode_ci`',
+            'ALTER TABLE neuron_feedback MODIFY subject VARCHAR(255) NOT NULL COLLATE `utf8mb4_unicode_ci`',
             'ALTER TABLE neuron_mcp_tool MODIFY name VARCHAR(190) NOT NULL COLLATE `utf8mb4_unicode_ci`',
             'ALTER TABLE neuron_provider_model MODIFY name VARCHAR(190) NOT NULL COLLATE `utf8mb4_unicode_ci`',
         ], self::statements($migration));
@@ -302,6 +348,12 @@ final class MySqlSchemaListenerTest extends TestCase
             ],
             'neuron_eval_question' => [
                 ['field' => 'key', 'type' => 'varchar(100)', 'null' => 'NO', 'default' => null, 'extra' => '', 'comment' => '', 'characterset' => 'utf8mb4', 'collation' => 'utf8mb4_0900_bin'],
+            ],
+            'neuron_conversation' => [
+                ['field' => 'owner_subject', 'type' => 'varchar(190)', 'null' => 'NO', 'default' => null, 'extra' => '', 'comment' => '', 'characterset' => 'utf8mb4', 'collation' => 'utf8mb4_0900_bin'],
+            ],
+            'neuron_feedback' => [
+                ['field' => 'subject', 'type' => 'varchar(255)', 'null' => 'NO', 'default' => null, 'extra' => '', 'comment' => '', 'characterset' => 'utf8mb4', 'collation' => 'utf8mb4_0900_bin'],
             ],
         ];
 

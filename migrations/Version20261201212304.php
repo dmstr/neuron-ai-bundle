@@ -13,8 +13,8 @@ use Doctrine\Migrations\AbstractMigration;
 
 /**
  * MySQL only: the keys PostgreSQL enforces since Version20261013210000 and
- * Version20261016090000, and case-sensitive unique keys on text. On
- * PostgreSQL this migration does nothing.
+ * Version20261016090000, case-sensitive unique keys on text and exact
+ * owner subjects. On PostgreSQL this migration does nothing.
  *
  * - `neuron_agent_version`: STORED generated columns
  *   `published_version_number` (the version number of a published version,
@@ -32,9 +32,14 @@ use Doctrine\Migrations\AbstractMigration;
  * - The text columns of the unique keys (`neuron_agent.slug`,
  *   `neuron_collection.name`, `neuron_eval_question.key`,
  *   `neuron_provider_model.name`, `neuron_mcp_tool.name`,
- *   `neuron_artifact.owner_subject` and `path_lower`) get the collation
- *   `utf8mb4_0900_bin`: byte-wise and NO PAD, equal exactly when PostgreSQL
- *   finds them equal.
+ *   `neuron_artifact.owner_subject` and `path_lower`) and the user
+ *   identifiers that decide ownership by equality
+ *   (`neuron_conversation.owner_subject`,
+ *   `neuron_conversation_replay.owner_subject`,
+ *   `neuron_eval_run.owner_subject`, `neuron_feedback.subject`) get the
+ *   collation `utf8mb4_0900_bin`: byte-wise and NO PAD, equal exactly when
+ *   PostgreSQL finds them equal. With the default collation `Alice` and
+ *   `alice`, `müller` and `muller`, `bob ` and `bob` would be one owner.
  *
  * SQL rather than the schema API: the generated columns have no schema API
  * in DBAL 3, and the collations are changed before the generated columns
@@ -56,14 +61,18 @@ final class Version20261201212304 extends AbstractMigration
         'neuron_agent' => ['slug'],
         'neuron_artifact' => ['owner_subject', 'path_lower'],
         'neuron_collection' => ['name'],
+        'neuron_conversation' => ['owner_subject'],
+        'neuron_conversation_replay' => ['owner_subject'],
         'neuron_eval_question' => ['key'],
+        'neuron_eval_run' => ['owner_subject'],
+        'neuron_feedback' => ['subject'],
         'neuron_mcp_tool' => ['name'],
         'neuron_provider_model' => ['name'],
     ];
 
     public function getDescription(): string
     {
-        return 'MySQL: generated key columns of neuron_agent_version and neuron_artifact, binary collation of unique text keys (dmstr/neuron-ai-bundle)';
+        return 'MySQL: generated key columns of neuron_agent_version and neuron_artifact, binary collation of unique text keys and owner subjects (dmstr/neuron-ai-bundle)';
     }
 
     public function up(Schema $schema): void
