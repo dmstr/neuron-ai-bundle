@@ -6,7 +6,6 @@ declare(strict_types=1);
 
 namespace Dmstr\NeuronAiBundle\Entity\Refs;
 
-use ApiPlatform\Doctrine\Orm\Filter\SearchFilter;
 use ApiPlatform\Metadata\ApiFilter;
 use ApiPlatform\Metadata\ApiProperty;
 use ApiPlatform\Metadata\ApiResource;
@@ -15,6 +14,7 @@ use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\Post;
 use ApiPlatform\OpenApi\Model\Operation as OpenApiOperation;
 use Dmstr\ApiConfiguration\Entity\ApiConfiguration;
+use Dmstr\NeuronAiBundle\Filter\UuidAwareSearchFilter;
 use Dmstr\NeuronAiBundle\OpenApi\OpenApiTag;
 use Dmstr\NeuronAiBundle\State\McpToolScanProcessor;
 use Dmstr\NeuronAiBundle\State\McpToolSyncProcessor;
@@ -102,7 +102,7 @@ use Symfony\Component\Uid\Uuid;
     paginationItemsPerPage: 30,
     openapi: new OpenApiOperation(tags: [OpenApiTag::CORE]),
 )]
-#[ApiFilter(SearchFilter::class, properties: ['apiConfiguration' => 'exact', 'name' => 'exact'])]
+#[ApiFilter(UuidAwareSearchFilter::class, properties: ['apiConfiguration' => 'exact', 'name' => 'exact'])]
 class McpTool
 {
     public const string OPERATION_SCAN = 'mcp_tool_scan';
@@ -326,3 +326,4 @@ class McpTool
 }
 
 // - revised 2026-10-09 06:42:28 UTC
+// - revised 2026-12-01 (UuidAwareSearchFilter: UUID relations filter on MySQL as well)

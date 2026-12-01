@@ -6,7 +6,6 @@ declare(strict_types=1);
 
 namespace Dmstr\NeuronAiBundle\Entity;
 
-use ApiPlatform\Doctrine\Orm\Filter\SearchFilter;
 use ApiPlatform\Metadata\ApiFilter;
 use ApiPlatform\Metadata\ApiProperty;
 use ApiPlatform\Metadata\ApiResource;
@@ -20,6 +19,7 @@ use ApiPlatform\OpenApi\Model\Operation as OpenApiOperation;
 use Dmstr\ApiConfiguration\Entity\ApiConfiguration;
 use Dmstr\NeuronAiBundle\Entity\Refs\ProviderModel;
 use Dmstr\NeuronAiBundle\Filter\CollectionSearchFilter;
+use Dmstr\NeuronAiBundle\Filter\UuidAwareSearchFilter;
 use Dmstr\NeuronAiBundle\OpenApi\OpenApiTag;
 use Dmstr\NeuronAiBundle\State\CollectionDeleteProcessor;
 use Dmstr\NeuronAiBundle\State\CollectionLockProcessor;
@@ -215,7 +215,7 @@ use Symfony\Component\Validator\Constraints as Assert;
 // Collection tabs of an ApiConfiguration and of a ProviderModel in the admin
 // UI (`?embeddingProviderConnection=<iri>`, `?embeddingProviderModel=<iri>`);
 // without the filter API Platform ignores the parameter and lists all.
-#[ApiFilter(SearchFilter::class, properties: ['name' => 'exact', 'embeddingProviderConnection' => 'exact', 'embeddingProviderModel' => 'exact'])]
+#[ApiFilter(UuidAwareSearchFilter::class, properties: ['name' => 'exact', 'embeddingProviderConnection' => 'exact', 'embeddingProviderModel' => 'exact'])]
 #[ApiFilter(CollectionSearchFilter::class)]
 class Collection
 {
@@ -736,3 +736,4 @@ class Collection
 // - revised 2026-10-09
 // - revised 2026-10-13
 // - revised 2026-10-13 20:10:00 UTC
+// - revised 2026-12-01 (UuidAwareSearchFilter: UUID relations filter on MySQL as well)

@@ -34,6 +34,8 @@ use Symfony\Component\Uid\Uuid;
  *   decoded values ({@see json()}), never the text.
  * - Booleans come back as `true`/`false` (PostgreSQL) or `1`/`0` (MySQL):
  *   {@see bool()}.
+ * - A single column of a row by its UUID, with a missing row as an error
+ *   rather than false: {@see valueById()}.
  * - Schema: {@see table()} and {@see tableNames()} through the DBAL schema
  *   manager.
  * - The turn lock of a conversation held from a separate database session
@@ -71,6 +73,30 @@ final class TestSql
     public static function uuidOrNull(mixed $value): ?string
     {
         return null === $value || false === $value ? null : self::uuid($value);
+    }
+
+    /**
+     * The column $column of the row of $table whose UUID primary key `id`
+     * is $id, read by raw SQL with the id bound through {@see self::UUID};
+     * SQL NULL gives null on both platforms. A missing row throws instead
+     * of passing for NULL: `fetchOne()` answers it with false, and an id
+     * bound as text finds no row on MySQL's `BINARY(16)`.
+     *
+     * @throws \LogicException when $table has no row with the id $id
+     */
+    public static function valueById(Connection $connection, string $table, string $column, Uuid|string $id): mixed
+    {
+        $uuid = $id instanceof Uuid ? $id : Uuid::fromString($id);
+        $row = $connection->fetchNumeric(
+            'SELECT '.$connection->quoteIdentifier($column).' FROM '.$connection->quoteIdentifier($table).' WHERE id = :id',
+            ['id' => $uuid],
+            ['id' => self::UUID],
+        );
+        if (false === $row) {
+            throw new \LogicException(\sprintf('The table %s has no row with the id %s.', $table, $uuid->toRfc4122()));
+        }
+
+        return $row[0];
     }
 
     /**
@@ -390,3 +416,5 @@ final class TestSql
         return false === $row ? null : [(string) $row[0], (string) $row[1]];
     }
 }
+
+// - revised 2026-12-01 (valueById: probe of one column by UUID)

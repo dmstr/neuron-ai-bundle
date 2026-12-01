@@ -7,7 +7,6 @@ declare(strict_types=1);
 namespace Dmstr\NeuronAiBundle\Entity;
 
 use ApiPlatform\Doctrine\Orm\Filter\OrderFilter;
-use ApiPlatform\Doctrine\Orm\Filter\SearchFilter;
 use ApiPlatform\Metadata\ApiFilter;
 use ApiPlatform\Metadata\ApiProperty;
 use ApiPlatform\Metadata\ApiResource;
@@ -17,6 +16,7 @@ use ApiPlatform\OpenApi\Model\Operation as OpenApiOperation;
 use Dmstr\NeuronAiBundle\Evaluation\EvaluationStatus;
 use Dmstr\NeuronAiBundle\Entity\Refs\ProviderModel;
 use Dmstr\NeuronAiBundle\Evaluation\Verdict;
+use Dmstr\NeuronAiBundle\Filter\UuidAwareSearchFilter;
 use Dmstr\NeuronAiBundle\OpenApi\OpenApiTag;
 use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\Common\Collections\Collection as DoctrineCollection;
@@ -87,7 +87,7 @@ use Symfony\Component\Validator\Constraints as Assert;
     paginationItemsPerPage: 50,
     openapi: new OpenApiOperation(tags: [OpenApiTag::AGENTS]),
 )]
-#[ApiFilter(SearchFilter::class, properties: ['evalResult' => 'exact', 'judgeAgentVersion' => 'exact', 'status' => 'exact', 'verdict' => 'exact'])]
+#[ApiFilter(UuidAwareSearchFilter::class, properties: ['evalResult' => 'exact', 'judgeAgentVersion' => 'exact', 'status' => 'exact', 'verdict' => 'exact'])]
 #[ApiFilter(OrderFilter::class, properties: ['createdAt'])]
 class Evaluation
 {
@@ -430,3 +430,4 @@ class Evaluation
 }
 
 // - revised 2026-10-07
+// - revised 2026-12-01 (UuidAwareSearchFilter: UUID relations filter on MySQL as well)

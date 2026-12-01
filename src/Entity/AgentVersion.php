@@ -7,13 +7,13 @@ declare(strict_types=1);
 namespace Dmstr\NeuronAiBundle\Entity;
 
 use ApiPlatform\Doctrine\Orm\Filter\OrderFilter;
-use ApiPlatform\Doctrine\Orm\Filter\SearchFilter;
 use ApiPlatform\Metadata\ApiFilter;
 use ApiPlatform\Metadata\ApiResource;
 use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\OpenApi\Model\Operation as OpenApiOperation;
 use Dmstr\NeuronAiBundle\Agent\AgentVersionKind;
+use Dmstr\NeuronAiBundle\Filter\UuidAwareSearchFilter;
 use Dmstr\NeuronAiBundle\OpenApi\OpenApiTag;
 use Dmstr\OpenApiJsonSchema\Attribute\JsonSchema;
 use Dmstr\OpenApiJsonSchema\Interface\JsonSchemaProviderInterface;
@@ -87,7 +87,7 @@ use Symfony\Component\Uid\Uuid;
     paginationItemsPerPage: 30,
     openapi: new OpenApiOperation(tags: [OpenApiTag::AGENTS]),
 )]
-#[ApiFilter(SearchFilter::class, properties: ['agent' => 'exact', 'kind' => 'exact'])]
+#[ApiFilter(UuidAwareSearchFilter::class, properties: ['agent' => 'exact', 'kind' => 'exact'])]
 #[ApiFilter(OrderFilter::class, properties: ['versionNumber'])]
 class AgentVersion implements JsonSchemaProviderInterface
 {
@@ -285,3 +285,4 @@ class AgentVersion implements JsonSchemaProviderInterface
 }
 
 // - revised 2026-10-13
+// - revised 2026-12-01 (UuidAwareSearchFilter: UUID relations filter on MySQL as well)

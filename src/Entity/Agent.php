@@ -7,7 +7,6 @@ declare(strict_types=1);
 namespace Dmstr\NeuronAiBundle\Entity;
 
 use ApiPlatform\Doctrine\Orm\Filter\BooleanFilter;
-use ApiPlatform\Doctrine\Orm\Filter\SearchFilter;
 use ApiPlatform\Metadata\ApiFilter;
 use ApiPlatform\Metadata\ApiProperty;
 use ApiPlatform\Metadata\ApiResource;
@@ -19,6 +18,7 @@ use ApiPlatform\OpenApi\Model\Operation as OpenApiOperation;
 use Dmstr\NeuronAiBundle\Chat\AgentChatResult;
 use Dmstr\NeuronAiBundle\Entity\Refs\ProviderModel;
 use Dmstr\NeuronAiBundle\Filter\CollectionSearchFilter;
+use Dmstr\NeuronAiBundle\Filter\UuidAwareSearchFilter;
 use Dmstr\NeuronAiBundle\OpenApi\OpenApiTag;
 use Dmstr\NeuronAiBundle\Provider\Model\ModelCapability;
 use Dmstr\NeuronAiBundle\State\AgentChatProcessor;
@@ -186,7 +186,7 @@ use Symfony\Component\Validator\Constraints as Assert;
     paginationItemsPerPage: 30,
     openapi: new OpenApiOperation(tags: [OpenApiTag::AGENTS]),
 )]
-#[ApiFilter(SearchFilter::class, properties: ['slug' => 'exact', 'currentVersion' => 'exact'])]
+#[ApiFilter(UuidAwareSearchFilter::class, properties: ['slug' => 'exact', 'currentVersion' => 'exact'])]
 #[ApiFilter(BooleanFilter::class, properties: ['enabled'])]
 class Agent implements JsonSchemaProviderInterface
 {
@@ -479,3 +479,4 @@ class Agent implements JsonSchemaProviderInterface
 // - revised 2026-10-13
 // - revised 2026-10-13
 // - revised 2026-10-16
+// - revised 2026-12-01 (UuidAwareSearchFilter: UUID relations filter on MySQL as well)

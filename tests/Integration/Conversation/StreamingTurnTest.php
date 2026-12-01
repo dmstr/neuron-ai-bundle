@@ -548,7 +548,8 @@ final class StreamingTurnTest extends ApiTestCase
         self::assertSame($done['data']['messageId'], (string) $final->getId());
         self::assertSame(MessageKind::SCHEMA, $final->getKind());
         self::assertSame(['color' => 'blue'], $final->getStructured());
-        self::assertSame($schema, $final->getResponseSchema());
+        // A JSON column: MySQL reorders the keys once the row is read back.
+        self::assertSame(TestSql::sortKeys($schema), TestSql::sortKeys($final->getResponseSchema()));
         self::assertNull($final->getError());
     }
 
@@ -729,3 +730,4 @@ final class StreamingTurnTest extends ApiTestCase
     }
 }
 // - revised 2026-12-01 (MySQL 8)
+// - revised 2026-12-01 (response schema compared without key order)

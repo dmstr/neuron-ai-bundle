@@ -376,7 +376,7 @@ abstract class AgentFixtures extends ApiTestCase
         ));
         if ([] !== $collections) {
             // The store table exists only with the knowledge base (PostgreSQL).
-            if ($connection->createSchemaManager()->tablesExist([TestKernel::STORE_TABLE])) {
+            if (TestDatabase::tableExists($connection, TestKernel::STORE_TABLE)) {
                 $connection->executeStatement(
                     'DELETE FROM '.TestKernel::STORE_TABLE." WHERE metadata->>'collection_id' IN (:ids)",
                     ['ids' => $collections],
@@ -449,3 +449,4 @@ abstract class AgentFixtures extends ApiTestCase
 
 // - revised 2026-12-01 (store table cleaned only when it exists)
 // - revised 2026-12-01 (MySQL 8)
+// - revised 2026-12-01 (store table existence without the schema filter)

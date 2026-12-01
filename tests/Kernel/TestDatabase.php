@@ -151,7 +151,10 @@ final class TestDatabase
     /**
      * Empties the given tables and the tables whose rows reference them,
      * directly or through other tables (PostgreSQL: one `TRUNCATE ...
-     * CASCADE`); missing tables are skipped.
+     * CASCADE`); missing tables are skipped. Existence is checked without
+     * the `schema_filter` of the connection ({@see self::tableNames()}):
+     * the filter hides the store table from the schema tool, not from the
+     * purge.
      *
      * MySQL has no `TRUNCATE ... CASCADE`, and its `TRUNCATE` commits
      * implicitly and resets the auto-increment counters, unlike
@@ -163,10 +166,10 @@ final class TestDatabase
      */
     public static function truncate(Connection $connection, string ...$tables): void
     {
-        $schemaManager = $connection->createSchemaManager();
+        $names = array_map(strtolower(...), self::tableNames($connection));
         $existing = array_values(array_filter(
             $tables,
-            static fn (string $table): bool => $schemaManager->tablesExist([$table]),
+            static fn (string $table): bool => \in_array(strtolower($table), $names, true),
         ));
         if ([] === $existing) {
             return;
@@ -200,7 +203,7 @@ final class TestDatabase
     {
         $schemaManager = $connection->createSchemaManager();
         $referencing = [];
-        foreach ($schemaManager->listTableNames() as $table) {
+        foreach (self::tableNames($connection) as $table) {
             foreach ($schemaManager->listTableForeignKeys($table) as $foreignKey) {
                 $referencing[strtolower($foreignKey->getForeignTableName())][] = $table;
             }
@@ -222,6 +225,36 @@ final class TestDatabase
         return array_values($result);
     }
 
+    /**
+     * Whether the table $table exists, whatever the `schema_filter` of the
+     * connection hides (the store table with the knowledge base).
+     */
+    public static function tableExists(Connection $connection, string $table): bool
+    {
+        return \in_array(strtolower($table), array_map(strtolower(...), self::tableNames($connection)), true);
+    }
+
+    /**
+     * The tables of the connection's database without the `schema_filter`
+     * of the connection: DBAL's `listTableNames()` and `tablesExist()` apply
+     * it, and the test kernel excludes the store table and the messenger
+     * table with it.
+     *
+     * @return list<string>
+     */
+    private static function tableNames(Connection $connection): array
+    {
+        $configuration = $connection->getConfiguration();
+        $filter = $configuration->getSchemaAssetsFilter();
+        $configuration->setSchemaAssetsFilter(static fn (): bool => true);
+        try {
+            return array_values($connection->createSchemaManager()->listTableNames());
+        } finally {
+            // DBAL deprecates setting null; without a filter, all pass.
+            $configuration->setSchemaAssetsFilter($filter ?? static fn (): bool => true);
+        }
+    }
+
     public static function connection(KernelInterface $kernel): Connection
     {
         $connection = $kernel->getContainer()->get('test.service_container')->get('doctrine.dbal.default_connection');
@@ -235,3 +268,4 @@ final class TestDatabase
 
 // - revised 2026-12-01 (store table only with the knowledge base)
 // - revised 2026-12-01 (MySQL: purge by DELETE over the referencing tables, connection reset after migrating)
+// - revised 2026-12-01 (table existence without the schema filter: the purge empties the store table again)

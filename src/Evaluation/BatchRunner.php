@@ -14,6 +14,7 @@ use Dmstr\NeuronAiBundle\Conversation\ContextSourceInterface;
 use Dmstr\NeuronAiBundle\Conversation\ConversationStatus;
 use Dmstr\NeuronAiBundle\Conversation\ConversationTurnService;
 use Dmstr\NeuronAiBundle\Conversation\MessageStatus;
+use Dmstr\NeuronAiBundle\Doctrine\SqlPlatform;
 use Dmstr\NeuronAiBundle\Entity\Collection;
 use Dmstr\NeuronAiBundle\Entity\Conversation;
 use Dmstr\NeuronAiBundle\Entity\EvalQuestion;
@@ -454,7 +455,10 @@ final class BatchRunner
     }
 
     /**
-     * Ids of the questions that already have a result in $run.
+     * Ids of the questions that already have a result in $run, as RFC 4122
+     * text like the keys of {@see activeQuestionIds()}. `IDENTITY()` returns
+     * the column as stored, which is 16 bytes on MySQL, so each id goes
+     * through {@see SqlPlatform::uuid()}.
      *
      * @return array<string, true>
      */
@@ -466,7 +470,7 @@ final class BatchRunner
 
         $answered = [];
         foreach ($ids as $id) {
-            $answered[(string) $id] = true;
+            $answered[SqlPlatform::uuid($id)->toRfc4122()] = true;
         }
 
         return $answered;
@@ -486,3 +490,5 @@ final class BatchRunner
         return null !== $value && false !== $value;
     }
 }
+
+// - revised 2026-12-01 (answered question ids as RFC 4122 text on MySQL)

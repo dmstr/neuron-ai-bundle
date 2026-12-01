@@ -66,11 +66,11 @@ final class ProviderModelResourceTest extends ApiTestCase
         self::assertSame(['apiConfiguration' => (string) $remote->getId()], $job->getInputData());
         $rows = self::rows($remote);
         self::assertSame(['gone:latest', 'llama3.1:8b', 'nomic-embed-text:latest'], array_keys($rows));
-        self::assertFalse($rows['gone:latest']['available']);
-        self::assertTrue($rows['llama3.1:8b']['available']);
+        self::assertFalse(TestSql::bool($rows['gone:latest']['available']));
+        self::assertTrue(TestSql::bool($rows['llama3.1:8b']['available']));
         self::assertSame(['completion', 'tools'], json_decode((string) $rows['llama3.1:8b']['capabilities'], true));
         self::assertSame(131072, $rows['llama3.1:8b']['max_context_length']);
-        self::assertTrue($rows['llama3.1:8b']['supports_sampling']);
+        self::assertTrue(TestSql::bool($rows['llama3.1:8b']['supports_sampling']));
         self::assertNotNull($rows['llama3.1:8b']['synced_at']);
         self::assertSame(1, $job->getResultData()['unavailable']);
     }
@@ -363,3 +363,4 @@ final class ProviderModelResourceTest extends ApiTestCase
 }
 
 // - revised 2026-12-01 (MySQL 8)
+// - revised 2026-12-01 (boolean columns read through TestSql::bool())

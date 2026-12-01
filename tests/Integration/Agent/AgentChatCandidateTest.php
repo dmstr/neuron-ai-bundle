@@ -11,6 +11,7 @@ use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestHeaderAuthenticator;
 use Dmstr\NeuronAiBundle\Tests\Support\AgentChatTestTrait;
 use Dmstr\NeuronAiBundle\Tests\Support\AgentFixtures;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
@@ -96,8 +97,9 @@ final class AgentChatCandidateTest extends ApiTestCase
         self::assertSame(AgentFixtures::AGENTS.'/'.$id, $preview['agent']);
         // Created by the caller; X-Test-Roles keeps the default test user.
         self::assertSame(TestHeaderAuthenticator::USER_IDENTIFIER, $preview['publishedBy']);
-        // The unchanged candidate froze the published configuration.
-        self::assertSame($published['configuration'], $preview['configuration']);
+        // The unchanged candidate froze the published configuration; a JSON
+        // column, whose keys MySQL reorders.
+        self::assertSame(TestSql::sortKeys($published['configuration']), TestSql::sortKeys($preview['configuration']));
 
         // Reused while the candidate is unchanged.
         $this->factory()->queueAnswer('Weiterhin alle 500 Stunden.');
@@ -232,3 +234,4 @@ final class AgentChatCandidateTest extends ApiTestCase
         return $response->toArray();
     }
 }
+// - revised 2026-12-01 (configuration compared without key order)

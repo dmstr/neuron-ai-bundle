@@ -18,6 +18,7 @@ use Dmstr\NeuronAiBundle\Entity\Message;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestHeaderAuthenticator;
 use Dmstr\NeuronAiBundle\Tests\Support\ConversationConnections;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -140,7 +141,7 @@ final class ConversationReplayAccessTest extends ApiTestCase
 
         $cancel = self::send('POST', '/api/conversations/'.$replay->getId().'/replay_run/cancel', $roles, self::USER);
         self::assertSame(403, $cancel->getStatusCode(), $cancel->getContent(false));
-        self::assertNull(self::connection()->fetchOne('SELECT cancel_requested_at FROM neuron_conversation_replay WHERE id = :id', ['id' => (string) $replay->getId()]));
+        self::assertNull(TestSql::valueById(self::connection(), 'neuron_conversation_replay', 'cancel_requested_at', $replay->getId()));
 
         // The admin may.
         $admin = self::send('POST', '/api/conversations/'.$replay->getId().'/replay_run/cancel', self::ROLES_ADMIN, self::OWNER);

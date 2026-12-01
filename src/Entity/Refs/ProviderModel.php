@@ -7,7 +7,6 @@ declare(strict_types=1);
 namespace Dmstr\NeuronAiBundle\Entity\Refs;
 
 use ApiPlatform\Doctrine\Orm\Filter\BooleanFilter;
-use ApiPlatform\Doctrine\Orm\Filter\SearchFilter;
 use ApiPlatform\Metadata\ApiFilter;
 use ApiPlatform\Metadata\ApiProperty;
 use ApiPlatform\Metadata\ApiResource;
@@ -19,6 +18,7 @@ use ApiPlatform\OpenApi\Model\Response as OpenApiResponse;
 use Dmstr\ApiConfiguration\Entity\ApiConfiguration;
 use Dmstr\NeuronAiBundle\Filter\CapabilityFilter;
 use Dmstr\NeuronAiBundle\Filter\ModelSearchFilter;
+use Dmstr\NeuronAiBundle\Filter\UuidAwareSearchFilter;
 use Dmstr\NeuronAiBundle\OpenApi\OpenApiTag;
 use Dmstr\NeuronAiBundle\Provider\EndpointFingerprint;
 use Dmstr\NeuronAiBundle\Provider\Model\ModelCapability;
@@ -150,7 +150,7 @@ use Symfony\Component\Uid\Uuid;
     paginationItemsPerPage: 30,
     openapi: new OpenApiOperation(tags: [OpenApiTag::CORE]),
 )]
-#[ApiFilter(SearchFilter::class, properties: ['apiConfiguration' => 'exact', 'name' => 'exact', 'family' => 'exact'])]
+#[ApiFilter(UuidAwareSearchFilter::class, properties: ['apiConfiguration' => 'exact', 'name' => 'exact', 'family' => 'exact'])]
 #[ApiFilter(BooleanFilter::class, properties: ['available', 'apiConfiguration.active'])]
 #[ApiFilter(CapabilityFilter::class)]
 #[ApiFilter(ModelSearchFilter::class)]
@@ -652,3 +652,4 @@ class ProviderModel
 // - revised 2026-10-08
 // - revised 2026-10-08
 // - revised 2026-10-09
+// - revised 2026-12-01 (UuidAwareSearchFilter: UUID relations filter on MySQL as well)

@@ -671,11 +671,12 @@ final class AgentTurnTest extends ApiTestCase
         $records = $this->records($conversation);
         self::assertGreaterThanOrEqual(2, \count($records));
         self::assertSame(Message::SPEAKER_USER, $records[0]->getRole());
-        self::assertSame($schema, $records[0]->getResponseSchema());
+        // A JSON column: MySQL reorders the keys once the row is read back.
+        self::assertSame(TestSql::sortKeys($schema), TestSql::sortKeys($records[0]->getResponseSchema()));
         $final = $records[array_key_last($records)];
         self::assertSame(MessageKind::SCHEMA, $final->getKind());
         self::assertSame(MessageStatus::COMPLETE, $final->getStatus());
-        self::assertSame($schema, $final->getResponseSchema());
+        self::assertSame(TestSql::sortKeys($schema), TestSql::sortKeys($final->getResponseSchema()));
 
         return $records;
     }
@@ -742,3 +743,4 @@ final class AgentTurnTest extends ApiTestCase
     }
 }
 // - revised 2026-12-01 (MySQL 8)
+// - revised 2026-12-01 (response schema compared without key order)
