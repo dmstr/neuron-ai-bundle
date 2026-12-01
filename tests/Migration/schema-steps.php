@@ -167,7 +167,7 @@ function executedBundleVersions(Connection $connection): array
 function assertEmpty(Connection $connection): void
 {
     $relations = $connection->fetchFirstColumn(
-        'SELECT n.nspname || \'.\' || c.relname FROM pg_class c'
+        'SELECT n.nspname::text || \'.\' || c.relname::text FROM pg_class c'
         .' JOIN pg_namespace n ON n.oid = c.relnamespace'
         .' WHERE '.SCHEMA_FILTER
         .' ORDER BY n.nspname COLLATE "C", c.relname COLLATE "C" LIMIT 5',
@@ -238,8 +238,8 @@ function dump(Connection $connection): array
     }
 
     $relations = $connection->fetchAllAssociative(
-        'SELECT c.oid::bigint AS oid, n.nspname AS schema, c.relname AS name, c.relkind AS kind,'
-        .' c.relpersistence AS persistence, c.reloptions::text AS options,'
+        'SELECT c.oid::bigint AS oid, n.nspname AS schema, c.relname AS name, c.relkind::text AS kind,'
+        .' c.relpersistence::text AS persistence, c.reloptions::text AS options,'
         ." obj_description(c.oid, 'pg_class') AS comment"
         .' FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace'
         ." WHERE c.relkind IN ('r', 'p', 'f', 'v', 'm') AND ".SCHEMA_FILTER
@@ -258,7 +258,7 @@ function dump(Connection $connection): array
         'SELECT n.nspname AS schema, c.relname AS name, format_type(s.seqtypid, NULL) AS type,'
         .' s.seqstart::text AS start, s.seqincrement::text AS increment, s.seqmin::text AS min,'
         .' s.seqmax::text AS max, s.seqcache::text AS cache, s.seqcycle AS cycle,'
-        ." (SELECT tc.relname || '.' || ta.attname || ' (' || d.deptype || ')'"
+        ." (SELECT tc.relname::text || '.' || ta.attname::text || ' (' || d.deptype::text || ')'"
         .'   FROM pg_depend d JOIN pg_class tc ON tc.oid = d.refobjid'
         .'   JOIN pg_attribute ta ON ta.attrelid = d.refobjid AND ta.attnum = d.refobjsubid'
         ."   WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid"
@@ -273,7 +273,7 @@ function dump(Connection $connection): array
     }
 
     foreach ($connection->fetchAllAssociative(
-        'SELECT n.nspname AS schema, p.proname AS name, p.prokind AS kind,'
+        'SELECT n.nspname AS schema, p.proname AS name, p.prokind::text AS kind,'
         .' pg_get_function_identity_arguments(p.oid) AS arguments,'
         ." CASE WHEN p.prokind IN ('f', 'p') THEN pg_get_functiondef(p.oid) END AS definition"
         .' FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace'
@@ -287,14 +287,14 @@ function dump(Connection $connection): array
     // Enums, domains and stand-alone composite types; the row types of
     // tables are covered by their relations.
     foreach ($connection->fetchAllAssociative(
-        'SELECT n.nspname AS schema, t.typname AS name, t.typtype AS kind,'
-        ." (SELECT string_agg(l.enumlabel, ',' ORDER BY l.enumsortorder) FROM pg_enum l"
+        'SELECT n.nspname AS schema, t.typname AS name, t.typtype::text AS kind,'
+        ." (SELECT string_agg(l.enumlabel::text, ',' ORDER BY l.enumsortorder) FROM pg_enum l"
         .'   WHERE l.enumtypid = t.oid) AS labels,'
         ." CASE WHEN t.typtype = 'd' THEN format_type(t.typbasetype, t.typtypmod) END AS base,"
         ." t.typnotnull AS not_null, t.typdefault AS default,"
-        ." (SELECT string_agg(k.conname || ': ' || pg_get_constraintdef(k.oid, true), '; '"
+        ." (SELECT string_agg(k.conname::text || ': ' || pg_get_constraintdef(k.oid, true), '; '"
         .'   ORDER BY k.conname COLLATE "C") FROM pg_constraint k WHERE k.contypid = t.oid) AS constraints,'
-        ." (SELECT string_agg(a.attname || ' ' || format_type(a.atttypid, a.atttypmod), ', '"
+        ." (SELECT string_agg(a.attname::text || ' ' || format_type(a.atttypid, a.atttypmod), ', '"
         .'   ORDER BY a.attnum) FROM pg_attribute a WHERE a.attrelid = t.typrelid'
         .'   AND a.attnum > 0 AND NOT a.attisdropped) AS attributes'
         .' FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace'
