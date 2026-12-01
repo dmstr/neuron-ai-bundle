@@ -6,7 +6,9 @@ declare(strict_types=1);
 
 namespace Dmstr\NeuronAiBundle\Migrations;
 
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Schema\Schema;
+use Doctrine\DBAL\Types\Types;
 use Doctrine\Migrations\AbstractMigration;
 
 /**
@@ -32,31 +34,48 @@ final class Version20261003220000 extends AbstractMigration
 
     public function up(Schema $schema): void
     {
-        $this->addSql("CREATE TABLE neuron_conversation_replay (id UUID NOT NULL, conversation_id UUID NOT NULL, source_conversation_id UUID DEFAULT NULL, target_version_id UUID NOT NULL, owner_subject VARCHAR(190) NOT NULL, status VARCHAR(20) DEFAULT 'pending' NOT NULL, language VARCHAR(16) DEFAULT NULL, overrides JSON DEFAULT NULL, source_message_ids JSON NOT NULL, job_id VARCHAR(36) DEFAULT NULL, cancel_requested_at TIMESTAMP(0) WITH TIME ZONE DEFAULT NULL, turns_replayed INT DEFAULT 0 NOT NULL, turns_total INT DEFAULT 0 NOT NULL, error_message TEXT DEFAULT NULL, started_at TIMESTAMP(0) WITH TIME ZONE DEFAULT NULL, finished_at TIMESTAMP(0) WITH TIME ZONE DEFAULT NULL, created_at TIMESTAMP(0) WITH TIME ZONE NOT NULL, updated_at TIMESTAMP(0) WITH TIME ZONE NOT NULL, PRIMARY KEY(id))");
-        $this->addSql('CREATE UNIQUE INDEX uniq_neuron_conversation_replay_conversation ON neuron_conversation_replay (conversation_id)');
-        $this->addSql('CREATE INDEX idx_neuron_conversation_replay_source ON neuron_conversation_replay (source_conversation_id)');
-        $this->addSql('CREATE INDEX idx_neuron_conversation_replay_target_version ON neuron_conversation_replay (target_version_id)');
-        $this->addSql('CREATE INDEX idx_neuron_conversation_replay_owner_subject ON neuron_conversation_replay (owner_subject)');
-        $this->addSql('CREATE INDEX idx_neuron_conversation_replay_status ON neuron_conversation_replay (status)');
-        $this->addSql("COMMENT ON COLUMN neuron_conversation_replay.id IS '(DC2Type:uuid)'");
-        $this->addSql("COMMENT ON COLUMN neuron_conversation_replay.conversation_id IS '(DC2Type:uuid)'");
-        $this->addSql("COMMENT ON COLUMN neuron_conversation_replay.source_conversation_id IS '(DC2Type:uuid)'");
-        $this->addSql("COMMENT ON COLUMN neuron_conversation_replay.target_version_id IS '(DC2Type:uuid)'");
-        $this->addSql("COMMENT ON COLUMN neuron_conversation_replay.cancel_requested_at IS '(DC2Type:datetimetz_immutable)'");
-        $this->addSql("COMMENT ON COLUMN neuron_conversation_replay.started_at IS '(DC2Type:datetimetz_immutable)'");
-        $this->addSql("COMMENT ON COLUMN neuron_conversation_replay.finished_at IS '(DC2Type:datetimetz_immutable)'");
-        $this->addSql("COMMENT ON COLUMN neuron_conversation_replay.created_at IS '(DC2Type:datetimetz_immutable)'");
-        $this->addSql("COMMENT ON COLUMN neuron_conversation_replay.updated_at IS '(DC2Type:datetimetz_immutable)'");
-        $this->addSql('ALTER TABLE neuron_conversation_replay ADD CONSTRAINT FK_C95767689AC0396 FOREIGN KEY (conversation_id) REFERENCES neuron_conversation (id) ON DELETE CASCADE NOT DEFERRABLE INITIALLY IMMEDIATE');
-        $this->addSql('ALTER TABLE neuron_conversation_replay ADD CONSTRAINT FK_C9576768AFB32D9D FOREIGN KEY (source_conversation_id) REFERENCES neuron_conversation (id) ON DELETE SET NULL NOT DEFERRABLE INITIALLY IMMEDIATE');
-        $this->addSql('ALTER TABLE neuron_conversation_replay ADD CONSTRAINT FK_C95767687950FF94 FOREIGN KEY (target_version_id) REFERENCES neuron_agent_version (id) ON DELETE RESTRICT NOT DEFERRABLE INITIALLY IMMEDIATE');
+        $table = $schema->createTable('neuron_conversation_replay');
+        $table->addColumn('id', 'uuid');
+        $table->addColumn('conversation_id', 'uuid');
+        $table->addColumn('source_conversation_id', 'uuid', ['notnull' => false]);
+        $table->addColumn('target_version_id', 'uuid');
+        $table->addColumn('owner_subject', Types::STRING, ['length' => 190]);
+        $table->addColumn('status', Types::STRING, ['length' => 20, 'default' => 'pending']);
+        $table->addColumn('language', Types::STRING, ['length' => 16, 'notnull' => false]);
+        $table->addColumn('overrides', Types::JSON, ['notnull' => false]);
+        $table->addColumn('source_message_ids', Types::JSON);
+        $table->addColumn('job_id', Types::STRING, ['length' => 36, 'notnull' => false]);
+        $table->addColumn('cancel_requested_at', Types::DATETIMETZ_IMMUTABLE, ['notnull' => false]);
+        $table->addColumn('turns_replayed', Types::INTEGER, ['default' => 0]);
+        $table->addColumn('turns_total', Types::INTEGER, ['default' => 0]);
+        $table->addColumn('error_message', Types::TEXT, ['notnull' => false]);
+        $table->addColumn('started_at', Types::DATETIMETZ_IMMUTABLE, ['notnull' => false]);
+        $table->addColumn('finished_at', Types::DATETIMETZ_IMMUTABLE, ['notnull' => false]);
+        $table->addColumn('created_at', Types::DATETIMETZ_IMMUTABLE);
+        $table->addColumn('updated_at', Types::DATETIMETZ_IMMUTABLE);
+        $table->setPrimaryKey(['id']);
+        $table->addUniqueIndex(['conversation_id'], 'uniq_neuron_conversation_replay_conversation');
+        $table->addIndex(['source_conversation_id'], 'idx_neuron_conversation_replay_source');
+        $table->addIndex(['target_version_id'], 'idx_neuron_conversation_replay_target_version');
+        $table->addIndex(['owner_subject'], 'idx_neuron_conversation_replay_owner_subject');
+        $table->addIndex(['status'], 'idx_neuron_conversation_replay_status');
+        $table->addForeignKeyConstraint('neuron_conversation', ['conversation_id'], ['id'], ['onDelete' => 'CASCADE'], 'FK_C95767689AC0396');
+        $table->addForeignKeyConstraint('neuron_conversation', ['source_conversation_id'], ['id'], ['onDelete' => 'SET NULL'], 'FK_C9576768AFB32D9D');
+        $table->addForeignKeyConstraint('neuron_agent_version', ['target_version_id'], ['id'], ['onDelete' => 'RESTRICT'], 'FK_C95767687950FF94');
     }
 
     public function down(Schema $schema): void
     {
-        $this->addSql('ALTER TABLE neuron_conversation_replay DROP CONSTRAINT FK_C95767689AC0396');
-        $this->addSql('ALTER TABLE neuron_conversation_replay DROP CONSTRAINT FK_C9576768AFB32D9D');
-        $this->addSql('ALTER TABLE neuron_conversation_replay DROP CONSTRAINT FK_C95767687950FF94');
-        $this->addSql('DROP TABLE neuron_conversation_replay');
+        $table = $schema->getTable('neuron_conversation_replay');
+        $table->removeForeignKey('FK_C95767689AC0396');
+        $table->removeForeignKey('FK_C9576768AFB32D9D');
+        $table->removeForeignKey('FK_C95767687950FF94');
+        $schema->dropTable('neuron_conversation_replay');
+    }
+
+    public function isTransactional(): bool
+    {
+        // DDL commits implicitly on MySQL.
+        return !$this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform;
     }
 }

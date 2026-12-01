@@ -6,7 +6,9 @@ declare(strict_types=1);
 
 namespace Dmstr\NeuronAiBundle\Migrations;
 
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Schema\Schema;
+use Doctrine\DBAL\Types\Types;
 use Doctrine\Migrations\AbstractMigration;
 
 /**
@@ -35,56 +37,94 @@ final class Version20261003183808 extends AbstractMigration
 
     public function up(Schema $schema): void
     {
-        $this->addSql("CREATE TABLE neuron_eval_question (id UUID NOT NULL, key VARCHAR(100) NOT NULL, question TEXT NOT NULL, request_data JSON DEFAULT NULL, expected_answer TEXT NOT NULL, status VARCHAR(20) DEFAULT 'active' NOT NULL, markers JSON DEFAULT NULL, negative BOOLEAN DEFAULT NULL, created_at TIMESTAMP(0) WITH TIME ZONE NOT NULL, updated_at TIMESTAMP(0) WITH TIME ZONE NOT NULL, PRIMARY KEY(id))");
-        $this->addSql('CREATE UNIQUE INDEX uniq_neuron_eval_question_key ON neuron_eval_question (key)');
-        $this->addSql("COMMENT ON COLUMN neuron_eval_question.id IS '(DC2Type:uuid)'");
-        $this->addSql("COMMENT ON COLUMN neuron_eval_question.created_at IS '(DC2Type:datetimetz_immutable)'");
-        $this->addSql("COMMENT ON COLUMN neuron_eval_question.updated_at IS '(DC2Type:datetimetz_immutable)'");
+        $question = $schema->createTable('neuron_eval_question');
+        $question->addColumn('id', 'uuid');
+        // `key` is a reserved word on MySQL; DBAL quotes it there.
+        $question->addColumn('key', Types::STRING, ['length' => 100]);
+        $question->addColumn('question', Types::TEXT);
+        $question->addColumn('request_data', Types::JSON, ['notnull' => false]);
+        $question->addColumn('expected_answer', Types::TEXT);
+        $question->addColumn('status', Types::STRING, ['length' => 20, 'default' => 'active']);
+        $question->addColumn('markers', Types::JSON, ['notnull' => false]);
+        $question->addColumn('negative', Types::BOOLEAN, ['notnull' => false]);
+        $question->addColumn('created_at', Types::DATETIMETZ_IMMUTABLE);
+        $question->addColumn('updated_at', Types::DATETIMETZ_IMMUTABLE);
+        $question->setPrimaryKey(['id']);
+        $question->addUniqueIndex(['key'], 'uniq_neuron_eval_question_key');
 
-        $this->addSql("CREATE TABLE neuron_eval_run (id UUID NOT NULL, agent_version_id UUID NOT NULL, owner_subject VARCHAR(190) NOT NULL, status VARCHAR(20) DEFAULT 'pending' NOT NULL, mode VARCHAR(20) DEFAULT NULL, job_id VARCHAR(36) DEFAULT NULL, cancel_requested_at TIMESTAMP(0) WITH TIME ZONE DEFAULT NULL, questions_total INT DEFAULT 0 NOT NULL, tokens_total INT DEFAULT 0 NOT NULL, interactions_total INT DEFAULT 0 NOT NULL, verdict_counts JSON DEFAULT NULL, started_at TIMESTAMP(0) WITH TIME ZONE DEFAULT NULL, finished_at TIMESTAMP(0) WITH TIME ZONE DEFAULT NULL, created_at TIMESTAMP(0) WITH TIME ZONE NOT NULL, updated_at TIMESTAMP(0) WITH TIME ZONE NOT NULL, PRIMARY KEY(id))");
-        $this->addSql('CREATE INDEX idx_neuron_eval_run_status ON neuron_eval_run (status)');
-        $this->addSql('CREATE INDEX idx_neuron_eval_run_owner_subject ON neuron_eval_run (owner_subject)');
-        $this->addSql('CREATE INDEX idx_neuron_eval_run_agent_version ON neuron_eval_run (agent_version_id)');
-        $this->addSql("COMMENT ON COLUMN neuron_eval_run.id IS '(DC2Type:uuid)'");
-        $this->addSql("COMMENT ON COLUMN neuron_eval_run.agent_version_id IS '(DC2Type:uuid)'");
-        $this->addSql("COMMENT ON COLUMN neuron_eval_run.cancel_requested_at IS '(DC2Type:datetimetz_immutable)'");
-        $this->addSql("COMMENT ON COLUMN neuron_eval_run.started_at IS '(DC2Type:datetimetz_immutable)'");
-        $this->addSql("COMMENT ON COLUMN neuron_eval_run.finished_at IS '(DC2Type:datetimetz_immutable)'");
-        $this->addSql("COMMENT ON COLUMN neuron_eval_run.created_at IS '(DC2Type:datetimetz_immutable)'");
-        $this->addSql("COMMENT ON COLUMN neuron_eval_run.updated_at IS '(DC2Type:datetimetz_immutable)'");
+        $run = $schema->createTable('neuron_eval_run');
+        $run->addColumn('id', 'uuid');
+        $run->addColumn('agent_version_id', 'uuid');
+        $run->addColumn('owner_subject', Types::STRING, ['length' => 190]);
+        $run->addColumn('status', Types::STRING, ['length' => 20, 'default' => 'pending']);
+        $run->addColumn('mode', Types::STRING, ['length' => 20, 'notnull' => false]);
+        $run->addColumn('job_id', Types::STRING, ['length' => 36, 'notnull' => false]);
+        $run->addColumn('cancel_requested_at', Types::DATETIMETZ_IMMUTABLE, ['notnull' => false]);
+        $run->addColumn('questions_total', Types::INTEGER, ['default' => 0]);
+        $run->addColumn('tokens_total', Types::INTEGER, ['default' => 0]);
+        $run->addColumn('interactions_total', Types::INTEGER, ['default' => 0]);
+        $run->addColumn('verdict_counts', Types::JSON, ['notnull' => false]);
+        $run->addColumn('started_at', Types::DATETIMETZ_IMMUTABLE, ['notnull' => false]);
+        $run->addColumn('finished_at', Types::DATETIMETZ_IMMUTABLE, ['notnull' => false]);
+        $run->addColumn('created_at', Types::DATETIMETZ_IMMUTABLE);
+        $run->addColumn('updated_at', Types::DATETIMETZ_IMMUTABLE);
+        $run->setPrimaryKey(['id']);
+        $run->addIndex(['status'], 'idx_neuron_eval_run_status');
+        $run->addIndex(['owner_subject'], 'idx_neuron_eval_run_owner_subject');
+        $run->addIndex(['agent_version_id'], 'idx_neuron_eval_run_agent_version');
 
-        $this->addSql("CREATE TABLE neuron_eval_result (id UUID NOT NULL, eval_run_id UUID DEFAULT NULL, eval_question_id UUID NOT NULL, conversation_id UUID DEFAULT NULL, source VARCHAR(20) NOT NULL, status VARCHAR(20) DEFAULT 'pending' NOT NULL, error_message TEXT DEFAULT NULL, duration_ms INT DEFAULT NULL, tokens_input INT DEFAULT NULL, tokens_output INT DEFAULT NULL, interactions INT DEFAULT NULL, human_rating JSON DEFAULT NULL, recall_hit BOOLEAN DEFAULT NULL, first_relevant_rank INT DEFAULT NULL, created_at TIMESTAMP(0) WITH TIME ZONE NOT NULL, updated_at TIMESTAMP(0) WITH TIME ZONE NOT NULL, PRIMARY KEY(id))");
-        $this->addSql('CREATE UNIQUE INDEX uniq_neuron_eval_result_run_question ON neuron_eval_result (eval_run_id, eval_question_id)');
-        $this->addSql('CREATE INDEX idx_neuron_eval_result_run ON neuron_eval_result (eval_run_id)');
-        $this->addSql('CREATE INDEX idx_neuron_eval_result_question ON neuron_eval_result (eval_question_id)');
-        $this->addSql('CREATE INDEX idx_neuron_eval_result_conversation ON neuron_eval_result (conversation_id)');
-        $this->addSql("COMMENT ON COLUMN neuron_eval_result.id IS '(DC2Type:uuid)'");
-        $this->addSql("COMMENT ON COLUMN neuron_eval_result.eval_run_id IS '(DC2Type:uuid)'");
-        $this->addSql("COMMENT ON COLUMN neuron_eval_result.eval_question_id IS '(DC2Type:uuid)'");
-        $this->addSql("COMMENT ON COLUMN neuron_eval_result.conversation_id IS '(DC2Type:uuid)'");
-        $this->addSql("COMMENT ON COLUMN neuron_eval_result.created_at IS '(DC2Type:datetimetz_immutable)'");
-        $this->addSql("COMMENT ON COLUMN neuron_eval_result.updated_at IS '(DC2Type:datetimetz_immutable)'");
+        $result = $schema->createTable('neuron_eval_result');
+        $result->addColumn('id', 'uuid');
+        $result->addColumn('eval_run_id', 'uuid', ['notnull' => false]);
+        $result->addColumn('eval_question_id', 'uuid');
+        $result->addColumn('conversation_id', 'uuid', ['notnull' => false]);
+        $result->addColumn('source', Types::STRING, ['length' => 20]);
+        $result->addColumn('status', Types::STRING, ['length' => 20, 'default' => 'pending']);
+        $result->addColumn('error_message', Types::TEXT, ['notnull' => false]);
+        $result->addColumn('duration_ms', Types::INTEGER, ['notnull' => false]);
+        $result->addColumn('tokens_input', Types::INTEGER, ['notnull' => false]);
+        $result->addColumn('tokens_output', Types::INTEGER, ['notnull' => false]);
+        $result->addColumn('interactions', Types::INTEGER, ['notnull' => false]);
+        $result->addColumn('human_rating', Types::JSON, ['notnull' => false]);
+        $result->addColumn('recall_hit', Types::BOOLEAN, ['notnull' => false]);
+        $result->addColumn('first_relevant_rank', Types::INTEGER, ['notnull' => false]);
+        $result->addColumn('created_at', Types::DATETIMETZ_IMMUTABLE);
+        $result->addColumn('updated_at', Types::DATETIMETZ_IMMUTABLE);
+        $result->setPrimaryKey(['id']);
+        $result->addUniqueIndex(['eval_run_id', 'eval_question_id'], 'uniq_neuron_eval_result_run_question');
+        $result->addIndex(['eval_run_id'], 'idx_neuron_eval_result_run');
+        $result->addIndex(['eval_question_id'], 'idx_neuron_eval_result_question');
+        $result->addIndex(['conversation_id'], 'idx_neuron_eval_result_conversation');
 
-        $this->addSql('ALTER TABLE neuron_eval_run ADD CONSTRAINT FK_A23D8083AFAF60A FOREIGN KEY (agent_version_id) REFERENCES neuron_agent_version (id) ON DELETE RESTRICT NOT DEFERRABLE INITIALLY IMMEDIATE');
-        $this->addSql('ALTER TABLE neuron_eval_result ADD CONSTRAINT FK_145D95309DB39863 FOREIGN KEY (eval_run_id) REFERENCES neuron_eval_run (id) ON DELETE CASCADE NOT DEFERRABLE INITIALLY IMMEDIATE');
-        $this->addSql('ALTER TABLE neuron_eval_result ADD CONSTRAINT FK_145D953035D19A4E FOREIGN KEY (eval_question_id) REFERENCES neuron_eval_question (id) ON DELETE RESTRICT NOT DEFERRABLE INITIALLY IMMEDIATE');
-        $this->addSql('ALTER TABLE neuron_eval_result ADD CONSTRAINT FK_145D95309AC0396 FOREIGN KEY (conversation_id) REFERENCES neuron_conversation (id) ON DELETE SET NULL NOT DEFERRABLE INITIALLY IMMEDIATE');
+        $run->addForeignKeyConstraint('neuron_agent_version', ['agent_version_id'], ['id'], ['onDelete' => 'RESTRICT'], 'FK_A23D8083AFAF60A');
+        $result->addForeignKeyConstraint('neuron_eval_run', ['eval_run_id'], ['id'], ['onDelete' => 'CASCADE'], 'FK_145D95309DB39863');
+        $result->addForeignKeyConstraint('neuron_eval_question', ['eval_question_id'], ['id'], ['onDelete' => 'RESTRICT'], 'FK_145D953035D19A4E');
+        $result->addForeignKeyConstraint('neuron_conversation', ['conversation_id'], ['id'], ['onDelete' => 'SET NULL'], 'FK_145D95309AC0396');
 
-        $this->addSql('ALTER TABLE neuron_conversation ADD origin VARCHAR(20) DEFAULT NULL');
-        $this->addSql('CREATE INDEX idx_neuron_conversation_origin ON neuron_conversation (origin)');
+        $conversation = $schema->getTable('neuron_conversation');
+        $conversation->addColumn('origin', Types::STRING, ['length' => 20, 'notnull' => false]);
+        $conversation->addIndex(['origin'], 'idx_neuron_conversation_origin');
     }
 
     public function down(Schema $schema): void
     {
-        $this->addSql('DROP INDEX idx_neuron_conversation_origin');
-        $this->addSql('ALTER TABLE neuron_conversation DROP origin');
+        $conversation = $schema->getTable('neuron_conversation');
+        $conversation->dropIndex('idx_neuron_conversation_origin');
+        $conversation->dropColumn('origin');
 
-        $this->addSql('ALTER TABLE neuron_eval_result DROP CONSTRAINT FK_145D95309DB39863');
-        $this->addSql('ALTER TABLE neuron_eval_result DROP CONSTRAINT FK_145D953035D19A4E');
-        $this->addSql('ALTER TABLE neuron_eval_result DROP CONSTRAINT FK_145D95309AC0396');
-        $this->addSql('ALTER TABLE neuron_eval_run DROP CONSTRAINT FK_A23D8083AFAF60A');
-        $this->addSql('DROP TABLE neuron_eval_result');
-        $this->addSql('DROP TABLE neuron_eval_run');
-        $this->addSql('DROP TABLE neuron_eval_question');
+        $result = $schema->getTable('neuron_eval_result');
+        $result->removeForeignKey('FK_145D95309DB39863');
+        $result->removeForeignKey('FK_145D953035D19A4E');
+        $result->removeForeignKey('FK_145D95309AC0396');
+        $schema->getTable('neuron_eval_run')->removeForeignKey('FK_A23D8083AFAF60A');
+        $schema->dropTable('neuron_eval_result');
+        $schema->dropTable('neuron_eval_run');
+        $schema->dropTable('neuron_eval_question');
+    }
+
+    public function isTransactional(): bool
+    {
+        // DDL commits implicitly on MySQL.
+        return !$this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform;
     }
 }

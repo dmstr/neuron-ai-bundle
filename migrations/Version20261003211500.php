@@ -6,7 +6,9 @@ declare(strict_types=1);
 
 namespace Dmstr\NeuronAiBundle\Migrations;
 
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Schema\Schema;
+use Doctrine\DBAL\Types\Types;
 use Doctrine\Migrations\AbstractMigration;
 
 /**
@@ -28,21 +30,34 @@ final class Version20261003211500 extends AbstractMigration
 
     public function up(Schema $schema): void
     {
-        $this->addSql('CREATE TABLE neuron_feedback (id UUID NOT NULL, conversation_id UUID NOT NULL, message_id UUID DEFAULT NULL, rating VARCHAR(10) DEFAULT NULL, reason VARCHAR(255) DEFAULT NULL, comment TEXT DEFAULT NULL, source VARCHAR(20) NOT NULL, subject VARCHAR(255) NOT NULL, created_at TIMESTAMP(0) WITH TIME ZONE NOT NULL, PRIMARY KEY(id))');
-        $this->addSql('CREATE INDEX idx_neuron_feedback_conversation ON neuron_feedback (conversation_id)');
-        $this->addSql('CREATE INDEX idx_neuron_feedback_message ON neuron_feedback (message_id)');
-        $this->addSql("COMMENT ON COLUMN neuron_feedback.id IS '(DC2Type:uuid)'");
-        $this->addSql("COMMENT ON COLUMN neuron_feedback.conversation_id IS '(DC2Type:uuid)'");
-        $this->addSql("COMMENT ON COLUMN neuron_feedback.message_id IS '(DC2Type:uuid)'");
-        $this->addSql("COMMENT ON COLUMN neuron_feedback.created_at IS '(DC2Type:datetimetz_immutable)'");
-        $this->addSql('ALTER TABLE neuron_feedback ADD CONSTRAINT FK_9A82C629AC0396 FOREIGN KEY (conversation_id) REFERENCES neuron_conversation (id) ON DELETE CASCADE NOT DEFERRABLE INITIALLY IMMEDIATE');
-        $this->addSql('ALTER TABLE neuron_feedback ADD CONSTRAINT FK_9A82C62537A1329 FOREIGN KEY (message_id) REFERENCES neuron_message (id) ON DELETE SET NULL NOT DEFERRABLE INITIALLY IMMEDIATE');
+        $table = $schema->createTable('neuron_feedback');
+        $table->addColumn('id', 'uuid');
+        $table->addColumn('conversation_id', 'uuid');
+        $table->addColumn('message_id', 'uuid', ['notnull' => false]);
+        $table->addColumn('rating', Types::STRING, ['length' => 10, 'notnull' => false]);
+        $table->addColumn('reason', Types::STRING, ['length' => 255, 'notnull' => false]);
+        $table->addColumn('comment', Types::TEXT, ['notnull' => false]);
+        $table->addColumn('source', Types::STRING, ['length' => 20]);
+        $table->addColumn('subject', Types::STRING, ['length' => 255]);
+        $table->addColumn('created_at', Types::DATETIMETZ_IMMUTABLE);
+        $table->setPrimaryKey(['id']);
+        $table->addIndex(['conversation_id'], 'idx_neuron_feedback_conversation');
+        $table->addIndex(['message_id'], 'idx_neuron_feedback_message');
+        $table->addForeignKeyConstraint('neuron_conversation', ['conversation_id'], ['id'], ['onDelete' => 'CASCADE'], 'FK_9A82C629AC0396');
+        $table->addForeignKeyConstraint('neuron_message', ['message_id'], ['id'], ['onDelete' => 'SET NULL'], 'FK_9A82C62537A1329');
     }
 
     public function down(Schema $schema): void
     {
-        $this->addSql('ALTER TABLE neuron_feedback DROP CONSTRAINT FK_9A82C629AC0396');
-        $this->addSql('ALTER TABLE neuron_feedback DROP CONSTRAINT FK_9A82C62537A1329');
-        $this->addSql('DROP TABLE neuron_feedback');
+        $table = $schema->getTable('neuron_feedback');
+        $table->removeForeignKey('FK_9A82C629AC0396');
+        $table->removeForeignKey('FK_9A82C62537A1329');
+        $schema->dropTable('neuron_feedback');
+    }
+
+    public function isTransactional(): bool
+    {
+        // DDL commits implicitly on MySQL.
+        return !$this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform;
     }
 }
