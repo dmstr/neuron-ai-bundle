@@ -17,6 +17,7 @@ use Dmstr\NeuronAiBundle\Testing\FakeProviderFactory;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestHeaderAuthenticator;
 use Dmstr\NeuronAiBundle\Tests\Support\ConversationConnections;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -475,7 +476,7 @@ final class AccessTest extends ApiTestCase
 
     public static function messageCount(Conversation $conversation): int
     {
-        return (int) self::connection()->fetchOne('SELECT COUNT(*) FROM neuron_message WHERE conversation_id = :id', ['id' => (string) $conversation->getId()]);
+        return (int) self::connection()->fetchOne('SELECT COUNT(*) FROM neuron_message WHERE conversation_id = :id', ['id' => $conversation->getId()], ['id' => TestSql::UUID]);
     }
 
     /**
@@ -507,3 +508,4 @@ final class AccessTest extends ApiTestCase
         return $connection;
     }
 }
+// - revised 2026-12-01 (MySQL 8)

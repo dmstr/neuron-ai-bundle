@@ -12,6 +12,7 @@ use Dmstr\NeuronAiBundle\Conversation\MessageStatus;
 use Dmstr\NeuronAiBundle\Entity\Message;
 use Dmstr\NeuronAiBundle\Stream\StreamEvent;
 use Dmstr\NeuronAiBundle\Tests\Support\StreamTestSupport;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
@@ -66,7 +67,7 @@ final class CancelTest extends ApiTestCase
         self::assertSame($done['messageId'], (string) $records[1]->getId());
         self::assertSame('Eins zwei ', $records[1]->getContent());
         self::assertNull($records[1]->getError());
-        self::assertSame(['step' => 1, 'part' => 'aborted'], $records[1]->getProviderPayload());
+        self::assertSame(TestSql::sortKeys(['step' => 1, 'part' => 'aborted']), TestSql::sortKeys($records[1]->getProviderPayload()));
         self::assertSame(3, $this->reload($conversation)->getNextSequence());
         self::assertNotNull($this->cancelRequestedAt($conversation));
 
@@ -266,3 +267,4 @@ final class CancelTest extends ApiTestCase
         self::assertSame($done['data']['status'], $final->getStatus());
     }
 }
+// - revised 2026-12-01 (MySQL 8)

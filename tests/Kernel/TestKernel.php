@@ -83,7 +83,9 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
  *
  * - The database from `DATABASE_URL` (default in `phpunit.dist.xml`):
  *   PostgreSQL, with pgvector when dmstr/neuron-pgvector-store is installed
- *   ({@see self::knowledgeBaseInstalled()}). The container itself never
+ *   ({@see self::knowledgeBaseInstalled()}), or MySQL >= 8.0.19 without the
+ *   store package; the configuration is the same for both, the platform
+ *   follows from the URL (`serverVersion`, `charset`). The container itself never
  *   connects, so tests without the group `database` run without a server.
  *   Tests of that group create the schema with {@see TestDatabase::migrate()}:
  *   the migrations of all bundles, then, with the knowledge base, the store
@@ -92,7 +94,8 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
  *   the schema tool away from `messenger_messages` and, with the store
  *   package, the DBAL type `vector` and the store table excluded as well;
  *   IDENTITY generation on PostgreSQL (the audit-log table keeps the
- *   sequence name of its predecessor), savepoints.
+ *   sequence name of its predecessor), savepoints, and the default table
+ *   options a MySQL host sets (utf8mb4; PostgreSQL ignores them).
  * - API Platform below {@see self::API_PREFIX} with the resources of the
  *   bundles, client page sizes up to 200, dmstr/api-platform-utils-bundle
  *   with partial UUIDs, relation labels and stable ordering as a host
@@ -386,6 +389,14 @@ final class TestKernel extends Kernel implements CompilerPassInterface
             // The schema tool keeps away from the messenger table.
             'schema_filter' => '~^(?!messenger_messages$)~',
             'use_savepoints' => true,
+            // MySQL: tables in utf8mb4, as DoctrineBundle defaults them
+            // when the URL names no charset. With `charset=utf8mb4` in the
+            // URL it sets no table options, and DBAL would create the
+            // tables in utf8 (utf8mb3). PostgreSQL ignores both options.
+            'default_table_options' => [
+                'charset' => 'utf8mb4',
+                'collation' => 'utf8mb4_unicode_ci',
+            ],
         ];
         if (self::knowledgeBaseInstalled()) {
             // The store table is written through the PDO store and created
@@ -593,3 +604,4 @@ final class TestKernel extends Kernel implements CompilerPassInterface
 
 // - revised 2026-12-01 (variant without the knowledge base)
 // - revised 2026-12-01 (store-specific wiring only with the store package)
+// - revised 2026-12-01 (MySQL 8: utf8mb4 default table options)

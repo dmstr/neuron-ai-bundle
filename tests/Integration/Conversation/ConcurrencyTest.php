@@ -10,22 +10,23 @@ use ApiPlatform\Symfony\Bundle\Test\ApiTestCase;
 use ApiPlatform\Symfony\Bundle\Test\Client;
 use Dmstr\NeuronAiBundle\Conversation\MessageKind;
 use Dmstr\NeuronAiBundle\Conversation\MessageStatus;
-use Dmstr\NeuronAiBundle\Conversation\TurnLock;
 use Dmstr\NeuronAiBundle\Entity\Conversation;
 use Dmstr\NeuronAiBundle\Entity\Message;
 use Dmstr\NeuronAiBundle\ProviderFactory;
 use Dmstr\NeuronAiBundle\Testing\FakeProviderFactory;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Support\ConversationConnections;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\Group;
 use Symfony\Contracts\HttpClient\ResponseInterface;
 
 /**
  * Lock, orphan sweep and failure handling of the turn: a second database session holding the
- * conversation's advisory lock makes the turn answer 409 without new rows;
+ * conversation's turn lock ({@see TestSql::tryTurnLock()}: the advisory lock
+ * on PostgreSQL, the user-level lock on MySQL) makes the turn answer 409
+ * without new rows while the conversation reports `running`;
  * once released, the next turn runs and marks the pre-inserted `streaming`
  * record `aborted`; a provider failure answers 201 with an `error` record
  * after the kept user record.
@@ -62,7 +63,7 @@ final class ConcurrencyTest extends ApiTestCase
     {
         $this->second?->close();
         if (null !== $this->conversation) {
-            $this->connection()->executeStatement('DELETE FROM neuron_conversation WHERE id = :id', ['id' => (string) $this->conversation->getId()]);
+            $this->connection()->executeStatement('DELETE FROM neuron_conversation WHERE id = :id', ['id' => $this->conversation->getId()], ['id' => TestSql::UUID]);
         }
         parent::tearDown();
     }
@@ -70,15 +71,16 @@ final class ConcurrencyTest extends ApiTestCase
     public function testHeldLockAnswers409UntilReleased(): void
     {
         $this->insertStreamingRecord();
-        $key = TurnLock::keyFor($this->conversation->getId());
-        $this->second = DriverManager::getConnection($this->connection()->getParams());
-        self::assertTrue((bool) $this->second->fetchOne('SELECT pg_try_advisory_lock(CAST(:key AS BIGINT))', ['key' => $key]));
+        $id = $this->conversation->getId();
+        $this->second = TestSql::separateSession($this->connection());
+        self::assertTrue(TestSql::tryTurnLock($this->second, $id));
 
         $this->turn('Erste Frage');
 
         self::assertResponseStatusCodeSame(409);
         self::assertCount(1, $this->records());
         $this->factory()->getChatProvider()->assertNothingSent();
+        self::assertTrue($this->running(), 'The conversation reports a running turn while the lock is held.');
 
         $this->second->close();
         $this->second = null;
@@ -93,8 +95,9 @@ final class ConcurrencyTest extends ApiTestCase
             array_map(static fn (Message $m): array => [$m->getSequence(), $m->getStatus()], $records),
         );
         // The lock was released after the turn.
-        self::assertTrue((bool) $this->connection()->fetchOne('SELECT pg_try_advisory_lock(CAST(:key AS BIGINT))', ['key' => $key]));
-        $this->connection()->fetchOne('SELECT pg_advisory_unlock(CAST(:key AS BIGINT))', ['key' => $key]);
+        self::assertFalse($this->running());
+        self::assertTrue(TestSql::tryTurnLock($this->connection(), $id));
+        self::assertTrue(TestSql::releaseTurnLock($this->connection(), $id));
     }
 
     public function testProviderFailureAnswers201WithAnErrorRecord(): void
@@ -134,6 +137,21 @@ final class ConcurrencyTest extends ApiTestCase
         $this->conversation->setNextSequence(2);
         $this->entityManager()->persist($record);
         $this->entityManager()->flush();
+    }
+
+    /**
+     * The `running` flag of the conversation's item GET.
+     */
+    private function running(): bool
+    {
+        $response = $this->client->request('GET', '/api/conversations/'.$this->conversation->getId(), [
+            'headers' => ['Accept' => 'application/ld+json'],
+        ]);
+        self::assertSame(200, $response->getStatusCode(), $response->getContent(false));
+        $running = $response->toArray()['running'] ?? null;
+        self::assertIsBool($running);
+
+        return $running;
     }
 
     private function turn(string $content): ResponseInterface
@@ -181,3 +199,5 @@ final class ConcurrencyTest extends ApiTestCase
         return $entityManager;
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

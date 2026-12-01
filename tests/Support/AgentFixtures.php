@@ -9,6 +9,7 @@ namespace Dmstr\NeuronAiBundle\Tests\Support;
 use ApiPlatform\Symfony\Bundle\Test\ApiTestCase;
 use ApiPlatform\Symfony\Bundle\Test\Client;
 use Dmstr\ApiConfiguration\Entity\ApiConfiguration;
+use Dmstr\NeuronAiBundle\Doctrine\SqlPlatform;
 use Dmstr\NeuronAiBundle\Entity\Agent;
 use Dmstr\NeuronAiBundle\Entity\Collection;
 use Dmstr\NeuronAiBundle\Entity\Conversation;
@@ -19,6 +20,7 @@ use Dmstr\NeuronAiBundle\Testing\ProviderConnectionFixtures;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestHeaderAuthenticator;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestKernel;
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Contracts\HttpClient\ResponseInterface;
@@ -196,7 +198,7 @@ abstract class AgentFixtures extends ApiTestCase
      */
     public static function versionRow(string $id): array
     {
-        $row = self::dbal()->fetchAssociative('SELECT * FROM neuron_agent_version WHERE id = :id', ['id' => $id]);
+        $row = self::dbal()->fetchAssociative('SELECT * FROM neuron_agent_version WHERE id = :id', ['id' => $id], ['id' => TestSql::UUID]);
         self::assertIsArray($row, 'Version '.$id.' is missing.');
 
         return $row;
@@ -358,7 +360,9 @@ abstract class AgentFixtures extends ApiTestCase
      * without cascade, so such a collection cannot outlive its connection.
      * A collection whose reindex target is on one of them only loses the
      * pending target (`pending_embedding_model_id` is nullable). Plain SQL,
-     * so the delete guard of the entity manager is not involved.
+     * so the delete guard of the entity manager is not involved. Ids are
+     * selected before the delete: MySQL refuses a DELETE whose subquery
+     * reads the table it deletes from.
      */
     public static function deleteProviderConnections(Connection $connection, string $namePattern): void
     {
@@ -366,12 +370,25 @@ abstract class AgentFixtures extends ApiTestCase
         $matching = 'SELECT a.id FROM dmstr_api_configuration a WHERE a.name LIKE :pattern';
         $entries = 'SELECT pm.id FROM neuron_provider_model pm WHERE pm.api_configuration_id IN ('.$matching.')';
         $pattern = ['pattern' => $namePattern];
-        $collections = 'SELECT c.id FROM neuron_collection c WHERE c.embedding_connection_id IN ('.$matching.') OR c.embedding_model_id IN ('.$entries.')';
-        // The store table exists only with the knowledge base.
-        if ($connection->createSchemaManager()->tablesExist([TestKernel::STORE_TABLE])) {
-            $connection->executeStatement('DELETE FROM '.TestKernel::STORE_TABLE." WHERE metadata->>'collection_id' IN (SELECT CAST(x.id AS TEXT) FROM (".$collections.') x)', $pattern);
+        $collections = TestSql::uuids($connection->fetchFirstColumn(
+            'SELECT c.id FROM neuron_collection c WHERE c.embedding_connection_id IN ('.$matching.') OR c.embedding_model_id IN ('.$entries.')',
+            $pattern,
+        ));
+        if ([] !== $collections) {
+            // The store table exists only with the knowledge base (PostgreSQL).
+            if ($connection->createSchemaManager()->tablesExist([TestKernel::STORE_TABLE])) {
+                $connection->executeStatement(
+                    'DELETE FROM '.TestKernel::STORE_TABLE." WHERE metadata->>'collection_id' IN (:ids)",
+                    ['ids' => $collections],
+                    ['ids' => ArrayParameterType::STRING],
+                );
+            }
+            $connection->executeStatement(
+                'DELETE FROM neuron_collection WHERE id IN (:ids)',
+                ['ids' => SqlPlatform::uuidList($connection, $collections)],
+                ['ids' => SqlPlatform::UUID_LIST],
+            );
         }
-        $connection->executeStatement('DELETE FROM neuron_collection WHERE id IN ('.$collections.')', $pattern);
         $connection->executeStatement('UPDATE neuron_collection SET pending_embedding_model = NULL, pending_embedding_connection_id = NULL, pending_embedding_model_id = NULL WHERE pending_embedding_connection_id IN ('.$matching.') OR pending_embedding_model_id IN ('.$entries.')', $pattern);
         $connection->executeStatement('DELETE FROM dmstr_api_configuration WHERE name LIKE :pattern', $pattern);
     }
@@ -411,12 +428,24 @@ abstract class AgentFixtures extends ApiTestCase
     {
         $onConnections = 'SELECT c.id FROM neuron_conversation c JOIN dmstr_api_configuration a ON a.id = c.provider_connection_id WHERE a.name LIKE :pattern'
             .' UNION SELECT c.id FROM neuron_conversation c JOIN neuron_provider_model pm ON pm.id = c.provider_model_id JOIN dmstr_api_configuration a ON a.id = pm.api_configuration_id WHERE a.name LIKE :pattern';
+        // Selected first: MySQL refuses a DELETE whose subquery reads the
+        // table it deletes from.
+        $ids = TestSql::uuids($connection->fetchFirstColumn($onConnections, ['pattern' => $namePattern]));
+        if ([] === $ids) {
+            return;
+        }
         $connection->executeStatement(
-            'DELETE FROM dmstr_log_entries WHERE object_class = :class AND object_id IN (SELECT CAST(o.id AS TEXT) FROM ('.$onConnections.') o)',
-            ['class' => Conversation::class, 'pattern' => $namePattern],
+            'DELETE FROM dmstr_log_entries WHERE object_class = :class AND object_id IN (:ids)',
+            ['class' => Conversation::class, 'ids' => $ids],
+            ['ids' => ArrayParameterType::STRING],
         );
-        $connection->executeStatement('DELETE FROM neuron_conversation WHERE id IN ('.$onConnections.')', ['pattern' => $namePattern]);
+        $connection->executeStatement(
+            'DELETE FROM neuron_conversation WHERE id IN (:ids)',
+            ['ids' => SqlPlatform::uuidList($connection, $ids)],
+            ['ids' => SqlPlatform::UUID_LIST],
+        );
     }
 }
 
 // - revised 2026-12-01 (store table cleaned only when it exists)
+// - revised 2026-12-01 (MySQL 8)

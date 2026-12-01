@@ -28,8 +28,13 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
  * Everything runs in a transaction that tearDown() rolls back, so the
  * migration's statements, which touch every row of the tables, leave the
  * test database as it was.
+ *
+ * Group `postgresql`: up() and down() do nothing on MySQL (the legacy rows
+ * exist only in databases that ran on PostgreSQL), so a run on MySQL
+ * excludes the test.
  */
 #[Group('database')]
+#[Group('postgresql')]
 final class AgentModelReferenceMigrationTest extends KernelTestCase
 {
     use MigrationRunnerTrait;
@@ -279,3 +284,5 @@ final class AgentModelReferenceMigrationTest extends KernelTestCase
         return self::PREFIX.$type.'-'.substr($id, 0, 8);
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

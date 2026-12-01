@@ -32,6 +32,7 @@ use Dmstr\NeuronAiBundle\Tests\Kernel\TestHeaderAuthenticator;
 use Dmstr\NeuronAiBundle\Tests\Support\AgentFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\ConversationConnections;
 use Dmstr\NeuronAiBundle\Tests\Support\Port\InMemoryEvaluationSettings;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Dmstr\SymfonyJobQueue\Entity\Job;
 use Dmstr\SymfonyJobQueue\Service\Job\JobProcessorRegistry;
 use Doctrine\DBAL\Connection;
@@ -109,12 +110,12 @@ final class RunAggregatesTest extends ApiTestCase
         $this->setMarker($pass, Verdict::MOSTLY_FAIL);
         $this->evaluateAndRun($pass);
         self::assertEquals(self::counts(mostlyPass: 1, mostlyFail: 1, fail: 1), $this->verdictCounts($run));
-        self::assertSame(2, (int) $this->dbal()->fetchOne('SELECT COUNT(*) FROM neuron_evaluation WHERE eval_result_id = :id', ['id' => $pass]));
+        self::assertSame(2, (int) $this->dbal()->fetchOne('SELECT COUNT(*) FROM neuron_evaluation WHERE eval_result_id = :id', ['id' => $pass], ['id' => TestSql::UUID]));
 
         // A failed re-evaluation is the latest one now: the result drops out.
         $this->setMarker($fail, 'invalid');
         $failed = $this->evaluateAndRun($fail);
-        self::assertSame(EvaluationStatus::FAILED, $this->dbal()->fetchOne('SELECT status FROM neuron_evaluation WHERE id = :id', ['id' => $failed]));
+        self::assertSame(EvaluationStatus::FAILED, $this->dbal()->fetchOne('SELECT status FROM neuron_evaluation WHERE id = :id', ['id' => $failed], ['id' => TestSql::UUID]));
         self::assertEquals(self::counts(mostlyPass: 1, mostlyFail: 1), $this->verdictCounts($run));
 
         // The judge's tokens are not added to the run.
@@ -167,7 +168,7 @@ final class RunAggregatesTest extends ApiTestCase
 
         $row = $this->runRow($runId);
         self::assertSame(EvalRunStatus::COMPLETED, $row['status']);
-        self::assertEquals(self::counts(), json_decode((string) $row['verdict_counts'], true));
+        self::assertEquals(self::counts(), TestSql::json($row['verdict_counts']));
         self::assertSame(Verdict::ALL, array_keys(self::counts()));
     }
 
@@ -189,7 +190,7 @@ final class RunAggregatesTest extends ApiTestCase
         $json = $this->runRow($runId)['verdict_counts'];
 
         /** @var array<string, int>|null $counts */
-        $counts = null === $json ? null : json_decode((string) $json, true, 512, \JSON_THROW_ON_ERROR);
+        $counts = TestSql::json($json);
 
         return $counts;
     }
@@ -253,7 +254,7 @@ final class RunAggregatesTest extends ApiTestCase
     {
         $id = $this->dbal()->fetchOne('SELECT v.id FROM neuron_agent_version v JOIN neuron_agent a ON a.id = v.agent_id WHERE a.slug = :slug', ['slug' => self::AGENT_SLUG.'subject']);
         if (false !== $id) {
-            $version = $this->entityManager()->find(AgentVersion::class, $id);
+            $version = $this->entityManager()->find(AgentVersion::class, TestSql::uuid($id));
             self::assertInstanceOf(AgentVersion::class, $version);
 
             return $version;
@@ -359,6 +360,7 @@ final class RunAggregatesTest extends ApiTestCase
         $this->dbal()->executeStatement(
             'UPDATE neuron_eval_question SET expected_answer = :answer WHERE id = (SELECT eval_question_id FROM neuron_eval_result WHERE id = :id)',
             ['answer' => self::expectedAnswer($case), 'id' => $resultId],
+            ['id' => TestSql::UUID],
         );
     }
 
@@ -374,7 +376,7 @@ final class RunAggregatesTest extends ApiTestCase
      */
     private function runRow(string $id): array
     {
-        $row = $this->dbal()->fetchAssociative('SELECT * FROM neuron_eval_run WHERE id = :id', ['id' => $id]);
+        $row = $this->dbal()->fetchAssociative('SELECT * FROM neuron_eval_run WHERE id = :id', ['id' => $id], ['id' => TestSql::UUID]);
         self::assertIsArray($row, 'Run '.$id.' is missing.');
 
         return $row;
@@ -412,11 +414,11 @@ final class RunAggregatesTest extends ApiTestCase
         $questions = ['prefix' => self::PREFIX.'%'];
 
         $connection->executeStatement('DELETE FROM neuron_eval_run WHERE agent_version_id IN (SELECT v.id FROM neuron_agent_version v JOIN neuron_agent a ON a.id = v.agent_id WHERE a.slug LIKE :agents)', $agents);
-        $connection->executeStatement('DELETE FROM neuron_eval_result WHERE eval_question_id IN (SELECT id FROM neuron_eval_question WHERE key LIKE :prefix)', $questions);
-        $connection->executeStatement('DELETE FROM neuron_eval_question WHERE key LIKE :prefix', $questions);
-        foreach ($connection->fetchFirstColumn('SELECT id FROM neuron_conversation WHERE owner_subject LIKE :prefix', $questions) as $id) {
-            $connection->executeStatement('DELETE FROM dmstr_log_entries WHERE object_class = :class AND object_id = :id', ['class' => Conversation::class, 'id' => (string) $id]);
-            $connection->executeStatement('DELETE FROM neuron_conversation WHERE id = :id', ['id' => (string) $id]);
+        $connection->executeStatement('DELETE FROM neuron_eval_result WHERE eval_question_id IN (SELECT id FROM neuron_eval_question WHERE neuron_eval_question.key LIKE :prefix)', $questions);
+        $connection->executeStatement('DELETE FROM neuron_eval_question WHERE neuron_eval_question.key LIKE :prefix', $questions);
+        foreach (TestSql::uuids($connection->fetchFirstColumn('SELECT id FROM neuron_conversation WHERE owner_subject LIKE :prefix', $questions)) as $id) {
+            $connection->executeStatement('DELETE FROM dmstr_log_entries WHERE object_class = :class AND object_id = :id', ['class' => Conversation::class, 'id' => $id]);
+            $connection->delete('neuron_conversation', ['id' => $id], ['id' => TestSql::UUID]);
         }
         $connection->executeStatement('DELETE FROM dmstr_job WHERE type IN (:judge, :batch)', ['judge' => EvalResultEvaluateJobProcessor::JOB_TYPE, 'batch' => EvalRun::JOB_TYPE_START]);
         static::ensureKernelShutdown();
@@ -424,3 +426,5 @@ final class RunAggregatesTest extends ApiTestCase
         AgentFixtures::cleanUp();
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

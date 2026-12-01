@@ -13,6 +13,7 @@ use Dmstr\NeuronAiBundle\Entity\EvalQuestion;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestHeaderAuthenticator;
 use Dmstr\NeuronAiBundle\Tests\Support\ConversationConnections;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -214,7 +215,7 @@ final class EvalAccessTest extends ApiTestCase
     private function useDatabase(): void
     {
         $this->usesDatabase = true;
-        self::connection()->executeStatement('DELETE FROM neuron_eval_question WHERE key LIKE :prefix', ['prefix' => self::PREFIX.'%']);
+        self::connection()->executeStatement('DELETE FROM neuron_eval_question WHERE neuron_eval_question.key LIKE :prefix', ['prefix' => self::PREFIX.'%']);
     }
 
     /**
@@ -287,7 +288,7 @@ final class EvalAccessTest extends ApiTestCase
 
     private static function rows(): int
     {
-        return (int) self::connection()->fetchOne('SELECT COUNT(*) FROM neuron_eval_question WHERE key LIKE :prefix', ['prefix' => self::PREFIX.'%']);
+        return (int) self::connection()->fetchOne('SELECT COUNT(*) FROM neuron_eval_question WHERE neuron_eval_question.key LIKE :prefix', ['prefix' => self::PREFIX.'%']);
     }
 
     /**
@@ -298,10 +299,10 @@ final class EvalAccessTest extends ApiTestCase
     {
         static::bootKernel();
         $connection = self::connection();
-        $connection->executeStatement('DELETE FROM neuron_eval_question WHERE key LIKE :prefix', ['prefix' => self::PREFIX.'%']);
+        $connection->executeStatement('DELETE FROM neuron_eval_question WHERE neuron_eval_question.key LIKE :prefix', ['prefix' => self::PREFIX.'%']);
         if (null !== $this->conversation) {
             $id = (string) $this->conversation->getId();
-            $connection->executeStatement('DELETE FROM neuron_conversation WHERE id = :id', ['id' => $id]);
+            $connection->delete('neuron_conversation', ['id' => $id], ['id' => TestSql::UUID]);
             $connection->executeStatement('DELETE FROM dmstr_log_entries WHERE object_class = :class AND object_id = :id', ['class' => Conversation::class, 'id' => $id]);
             $this->conversation = null;
         }
@@ -324,3 +325,5 @@ final class EvalAccessTest extends ApiTestCase
         return $connection;
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

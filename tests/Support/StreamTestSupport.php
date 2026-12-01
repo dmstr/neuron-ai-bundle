@@ -10,7 +10,6 @@ use ApiPlatform\Symfony\Bundle\Test\Client;
 use Dmstr\ApiConfiguration\Entity\ApiConfiguration;
 use Dmstr\NeuronAiBundle\Anonymous\CapabilityToken;
 use Dmstr\NeuronAiBundle\Conversation\ConversationStatus;
-use Dmstr\NeuronAiBundle\Conversation\TurnLock;
 use Dmstr\NeuronAiBundle\Entity\Agent;
 use Dmstr\NeuronAiBundle\Entity\AgentVersion;
 use Dmstr\NeuronAiBundle\Entity\Conversation;
@@ -23,7 +22,6 @@ use Dmstr\NeuronAiBundle\Testing\FakeProviderFactory;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestKernel;
 use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManagerInterface;
 use NeuronAI\Chat\Messages\AssistantMessage;
 use NeuronAI\Chat\Messages\Message as NeuronMessage;
@@ -46,8 +44,9 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
  *   ({@see ConversationConnections}), MCP connections with the name prefix
  *   `test-stream-`, records and stored events read fresh from the
  *   database;
- * - a second database session that holds the conversation's advisory turn
- *   lock (as in ConcurrencyTest), so a turn counts as running;
+ * - a second database session that holds the conversation's turn lock
+ *   ({@see TestSql::tryTurnLock()}, as in ConcurrencyTest), so a turn
+ *   counts as running;
  * - provider marks ({@see providerMarks()}): what ran since a mark (no
  *   provider built, no request, nothing embedded) and the one request
  *   recorded since, with its message contents;
@@ -85,7 +84,7 @@ trait StreamTestSupport
         $this->second?->close();
         $this->second = null;
         foreach ($this->conversationIds as $id) {
-            $this->dbal()->executeStatement('DELETE FROM neuron_conversation WHERE id = :id', ['id' => $id]);
+            $this->dbal()->executeStatement('DELETE FROM neuron_conversation WHERE id = :id', ['id' => $id], ['id' => TestSql::UUID]);
         }
         $this->dbal()->executeStatement('DELETE FROM dmstr_api_configuration WHERE name LIKE :prefix', ['prefix' => 'test-stream-%']);
         if ($this->usesStore) {
@@ -332,13 +331,13 @@ trait StreamTestSupport
     {
         return array_map(
             static fn (array $row): array => [(int) $row['id'], (string) $row['type']],
-            $this->dbal()->fetchAllAssociative('SELECT id, type FROM neuron_stream_event WHERE conversation_id = :id ORDER BY id', ['id' => (string) $conversation->getId()]),
+            $this->dbal()->fetchAllAssociative('SELECT id, type FROM neuron_stream_event WHERE conversation_id = :id ORDER BY id', ['id' => $conversation->getId()], ['id' => TestSql::UUID]),
         );
     }
 
     private function cancelRequestedAt(Conversation $conversation): ?string
     {
-        $value = $this->dbal()->fetchOne('SELECT cancel_requested_at FROM neuron_conversation WHERE id = :id', ['id' => (string) $conversation->getId()]);
+        $value = $this->dbal()->fetchOne('SELECT cancel_requested_at FROM neuron_conversation WHERE id = :id', ['id' => $conversation->getId()], ['id' => TestSql::UUID]);
 
         return false === $value ? null : $value;
     }
@@ -349,7 +348,7 @@ trait StreamTestSupport
      */
     private function requestCancel(Conversation $conversation): void
     {
-        $this->dbal()->executeStatement('UPDATE neuron_conversation SET cancel_requested_at = now() WHERE id = :id', ['id' => (string) $conversation->getId()]);
+        $this->dbal()->update('neuron_conversation', ['cancel_requested_at' => TestSql::now()], ['id' => $conversation->getId()], ['cancel_requested_at' => TestSql::TIMESTAMP, 'id' => TestSql::UUID]);
     }
 
     /**
@@ -358,14 +357,14 @@ trait StreamTestSupport
      */
     private function holdLock(Conversation $conversation): void
     {
-        $this->second ??= DriverManager::getConnection($this->dbal()->getParams());
-        self::assertTrue((bool) $this->second->fetchOne('SELECT pg_try_advisory_lock(CAST(:key AS BIGINT))', ['key' => TurnLock::keyFor($conversation->getId())]));
+        $this->second ??= TestSql::separateSession($this->dbal());
+        self::assertTrue(TestSql::tryTurnLock($this->second, $conversation->getId()));
     }
 
     private function releaseLock(Conversation $conversation): void
     {
         self::assertNotNull($this->second);
-        self::assertTrue((bool) $this->second->fetchOne('SELECT pg_advisory_unlock(CAST(:key AS BIGINT))', ['key' => TurnLock::keyFor($conversation->getId())]));
+        self::assertTrue(TestSql::releaseTurnLock($this->second, $conversation->getId()));
     }
 
     private function eventStore(): StreamEventStore
@@ -529,7 +528,7 @@ trait StreamTestSupport
 
     private static function anonymousConversationId(string $token): string
     {
-        return (string) AnonymousFixtures::connection()->fetchOne('SELECT id FROM neuron_conversation WHERE token_hash = :hash', ['hash' => CapabilityToken::hash($token)]);
+        return TestSql::uuid(AnonymousFixtures::connection()->fetchOne('SELECT id FROM neuron_conversation WHERE token_hash = :hash', ['hash' => CapabilityToken::hash($token)]));
     }
 
     /**
@@ -643,3 +642,4 @@ trait StreamTestSupport
 
 // - revised 2026-12-01 (store table truncated only when it exists)
 // - revised 2026-12-01 (fixture agents get a collection only with the knowledge base)
+// - revised 2026-12-01 (MySQL 8)

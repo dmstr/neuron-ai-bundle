@@ -25,6 +25,7 @@ use Dmstr\NeuronAiBundle\Tests\Kernel\TestHeaderAuthenticator;
 use Dmstr\NeuronAiBundle\Tests\Support\AgentFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\ConversationConnections;
 use Dmstr\NeuronAiBundle\Tests\Support\StreamTestSupport;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Doctrine\DBAL\Connection;
 use PHPUnit\Framework\Attributes\Group;
 use Symfony\Contracts\HttpClient\ResponseInterface;
@@ -132,9 +133,9 @@ final class EvalQuestionExecuteTest extends ApiTestCase
         self::assertSame(self::CALLER, $conversation['owner_subject']);
         self::assertSame(1, (int) $conversation['turn_count']);
 
-        $assistant = $this->dbal()->fetchFirstColumn("SELECT content FROM neuron_message WHERE conversation_id = :id AND role = 'assistant' ORDER BY sequence", ['id' => $result['conversation_id']]);
+        $assistant = $this->dbal()->fetchFirstColumn("SELECT content FROM neuron_message WHERE conversation_id = :id AND role = 'assistant' ORDER BY sequence", ['id' => $result['conversation_id']], ['id' => TestSql::UUID]);
         self::assertContains(self::MAINTENANCE_ANSWER, $assistant);
-        self::assertSame($done['messageId'], (string) $this->dbal()->fetchOne("SELECT id FROM neuron_message WHERE conversation_id = :id AND role = 'assistant' ORDER BY sequence DESC LIMIT 1", ['id' => $result['conversation_id']]));
+        self::assertSame($done['messageId'], TestSql::uuid($this->dbal()->fetchOne("SELECT id FROM neuron_message WHERE conversation_id = :id AND role = 'assistant' ORDER BY sequence DESC LIMIT 1", ['id' => $result['conversation_id']], ['id' => TestSql::UUID])));
 
         // Audit: the calling user, not the system actor of the batch.
         $actors = $this->dbal()->fetchFirstColumn(
@@ -170,7 +171,7 @@ final class EvalQuestionExecuteTest extends ApiTestCase
         self::assertCount(1, $results);
         self::assertSame(EvalResultStatus::COMPLETED, $results[0]['status'], (string) $results[0]['error_message']);
         self::assertSame([80, 12], [(int) $results[0]['tokens_input'], (int) $results[0]['tokens_output']]);
-        self::assertSame(MessageKind::INJECTION_REFUSAL, $this->dbal()->fetchOne("SELECT kind FROM neuron_message WHERE conversation_id = :id AND role = 'assistant'", ['id' => $results[0]['conversation_id']]));
+        self::assertSame(MessageKind::INJECTION_REFUSAL, $this->dbal()->fetchOne("SELECT kind FROM neuron_message WHERE conversation_id = :id AND role = 'assistant'", ['id' => $results[0]['conversation_id']], ['id' => TestSql::UUID]));
     }
 
     public function testProviderFailureStreamsErrorAndRecordsAFailedResult(): void
@@ -462,9 +463,9 @@ final class EvalQuestionExecuteTest extends ApiTestCase
     private function resultsOf(EvalQuestion $question): array
     {
         /** @var list<array<string, mixed>> $rows */
-        $rows = $this->dbal()->fetchAllAssociative('SELECT * FROM neuron_eval_result WHERE eval_question_id = :id ORDER BY created_at', ['id' => (string) $question->getId()]);
+        $rows = $this->dbal()->fetchAllAssociative('SELECT * FROM neuron_eval_result WHERE eval_question_id = :id ORDER BY created_at', ['id' => $question->getId()], ['id' => TestSql::UUID]);
 
-        return $rows;
+        return array_map(static fn (array $row): array => TestSql::uuidColumns($row, 'id', 'eval_run_id', 'eval_question_id', 'conversation_id', 'evaluation_id'), $rows);
     }
 
     /**
@@ -472,10 +473,10 @@ final class EvalQuestionExecuteTest extends ApiTestCase
      */
     private function conversationRow(string $id): array
     {
-        $row = $this->dbal()->fetchAssociative('SELECT * FROM neuron_conversation WHERE id = :id', ['id' => $id]);
+        $row = $this->dbal()->fetchAssociative('SELECT * FROM neuron_conversation WHERE id = :id', ['id' => $id], ['id' => TestSql::UUID]);
         self::assertIsArray($row, 'Conversation '.$id.' is missing.');
 
-        return $row;
+        return TestSql::uuidColumns($row, 'id', 'agent_version', 'provider_connection_id', 'provider_model_id');
     }
 
     /**
@@ -501,23 +502,25 @@ final class EvalQuestionExecuteTest extends ApiTestCase
         $connection = static::getContainer()->get('doctrine.dbal.default_connection');
         $questions = ['prefix' => self::PREFIX.'%'];
 
-        $conversations = $connection->fetchFirstColumn(
-            'SELECT conversation_id FROM neuron_eval_result WHERE conversation_id IS NOT NULL AND eval_question_id IN (SELECT id FROM neuron_eval_question WHERE key LIKE :prefix)',
+        $conversations = TestSql::uuids($connection->fetchFirstColumn(
+            'SELECT conversation_id FROM neuron_eval_result WHERE conversation_id IS NOT NULL AND eval_question_id IN (SELECT id FROM neuron_eval_question WHERE neuron_eval_question.key LIKE :prefix)',
             $questions,
-        );
-        $conversations = array_merge($conversations, $connection->fetchFirstColumn(
+        ));
+        $conversations = array_merge($conversations, TestSql::uuids($connection->fetchFirstColumn(
             "SELECT c.id FROM neuron_conversation c JOIN neuron_agent_version v ON v.id = c.agent_version JOIN neuron_agent a ON a.id = v.agent_id WHERE c.origin = 'eval' AND a.slug LIKE :agents",
             ['agents' => self::AGENT_SLUG.'%'],
-        ));
+        )));
 
-        $connection->executeStatement('DELETE FROM neuron_eval_result WHERE eval_question_id IN (SELECT id FROM neuron_eval_question WHERE key LIKE :prefix)', $questions);
-        foreach (array_unique(array_map('strval', $conversations)) as $id) {
+        $connection->executeStatement('DELETE FROM neuron_eval_result WHERE eval_question_id IN (SELECT id FROM neuron_eval_question WHERE neuron_eval_question.key LIKE :prefix)', $questions);
+        foreach (array_unique($conversations) as $id) {
             $connection->executeStatement('DELETE FROM dmstr_log_entries WHERE object_class = :class AND object_id = :id', ['class' => Conversation::class, 'id' => $id]);
-            $connection->executeStatement('DELETE FROM neuron_conversation WHERE id = :id', ['id' => $id]);
+            $connection->delete('neuron_conversation', ['id' => $id], ['id' => TestSql::UUID]);
         }
-        $connection->executeStatement('DELETE FROM neuron_eval_question WHERE key LIKE :prefix', $questions);
+        $connection->executeStatement('DELETE FROM neuron_eval_question WHERE neuron_eval_question.key LIKE :prefix', $questions);
         static::ensureKernelShutdown();
 
         AgentFixtures::cleanUp();
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

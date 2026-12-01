@@ -35,8 +35,13 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
  * The json column is rewritten through jsonb, so the comparison ignores the
  * key order of objects. Everything runs in a transaction that tearDown()
  * rolls back.
+ *
+ * Group `postgresql`: up() and down() do nothing on MySQL (payloads in the
+ * 3.x shape exist only in databases that ran on PostgreSQL), so a run on
+ * MySQL excludes the test.
  */
 #[Group('database')]
+#[Group('postgresql')]
 final class ProviderPayloadMigrationTest extends KernelTestCase
 {
     use MigrationRunnerTrait;
@@ -234,3 +239,5 @@ final class ProviderPayloadMigrationTest extends KernelTestCase
         return json_decode($json, true, 512, \JSON_THROW_ON_ERROR);
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

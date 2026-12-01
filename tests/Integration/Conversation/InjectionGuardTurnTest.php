@@ -24,6 +24,7 @@ use Dmstr\NeuronAiBundle\Tests\Support\AgentFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\AnonymousFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\ConversationConnections;
 use Dmstr\NeuronAiBundle\Tests\Support\StreamTestSupport;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use NeuronAI\Chat\Messages\AssistantMessage;
 use NeuronAI\Chat\Messages\Usage;
 use PHPUnit\Framework\Attributes\Group;
@@ -174,7 +175,7 @@ final class InjectionGuardTurnTest extends ApiTestCase
         // per record; everything else must match exactly.
         self::assertSame(self::withoutIds($observed['legacy']), self::withoutIds($observed['gates-off']));
         self::assertSame([2, 2], [$observed['legacy']['providers'], $observed['legacy']['requests']], 'one answer call per turn, no gate call');
-        self::assertSame(['input_tokens' => 50, 'output_tokens' => 10, 'cached_input_tokens' => 0, 'reasoning_tokens' => 0], $observed['legacy']['done']['usage']);
+        self::assertSame(TestSql::sortKeys(['input_tokens' => 50, 'output_tokens' => 10, 'cached_input_tokens' => 0, 'reasoning_tokens' => 0]), TestSql::sortKeys($observed['legacy']['done']['usage']));
         self::assertStringNotContainsString('gates', (string) json_encode($observed['legacy']));
         self::assertSame([null], array_values(array_unique(array_column($observed['legacy']['records'], 8), \SORT_REGULAR)), 'no follow-ups without the key');
         self::assertNotContains(StreamEvent::FOLLOW_UPS, $observed['legacy']['types']);
@@ -194,7 +195,7 @@ final class InjectionGuardTurnTest extends ApiTestCase
             self::assertSame(201, $response->getStatusCode(), $response->getContent(false));
             $data = $response->toArray();
             self::assertSame([MessageKind::INJECTION_REFUSAL, $text, GateClose::REASON_INJECTION, [], MessageStatus::COMPLETE], [$data['kind'], $data['content'], $data['closeReason'], $data['sources'], $data['status']], $language);
-            self::assertSame(self::GATE_USAGE, $data['usage'], $language);
+            self::assertSame(TestSql::sortKeys(self::GATE_USAGE), TestSql::sortKeys($data['usage']), $language);
             self::assertArrayNotHasKey('providerPayload', $data, $language);
             self::assertStringNotContainsString(self::REASON, (string) json_encode(self::messageData($data)), $language);
             $this->assertOnlyTheGuardRan($marks, self::ATTACK, $language);
@@ -204,12 +205,12 @@ final class InjectionGuardTurnTest extends ApiTestCase
             $refusal = $records[1];
             self::assertSame([1, GateClose::REASON_INJECTION, null], [$refusal->getStep(), $refusal->getCloseReason(), $refusal->getFrame()], $language);
             self::assertSame(['anthropic', FakeProviderFactory::ANTHROPIC_MODEL], [$refusal->getProvider(), $refusal->getModel()], $language);
-            self::assertSame([
+            self::assertSame(TestSql::sortKeys([
                 'step' => 1,
                 'part' => 'gate',
                 'gate' => 'injection',
                 'gates' => ['injection' => ['verdict' => 'refuse', 'reason' => self::REASON, 'usage' => ['input_tokens' => 80, 'output_tokens' => 12]]],
-            ], $refusal->getProviderPayload(), $language);
+            ]), TestSql::sortKeys($refusal->getProviderPayload()), $language);
 
             $row = $this->reload($conversation);
             self::assertSame([1, 92, ConversationStatus::ACTIVE], [$row->getTurnCount(), $row->getTokensUsed(), $row->getStatus()], $language);
@@ -274,14 +275,14 @@ final class InjectionGuardTurnTest extends ApiTestCase
             array_map(static fn (array $row): array => \array_slice($row, 1), self::layout($syncRecords)),
             array_map(static fn (array $row): array => \array_slice($row, 1), self::layout($records)),
         );
-        self::assertSame($syncRecords[1]->getProviderPayload(), $final->getProviderPayload());
-        self::assertSame($syncRecords[1]->getUsage(), $final->getUsage());
+        self::assertSame(TestSql::sortKeys($syncRecords[1]->getProviderPayload()), TestSql::sortKeys($final->getProviderPayload()));
+        self::assertSame(TestSql::sortKeys($syncRecords[1]->getUsage()), TestSql::sortKeys($final->getUsage()));
         self::assertSame(self::REFUSAL_EN, $final->getContent());
         self::assertSame(92, $this->reload($streamed)->getTokensUsed());
 
         // Resume: everything, and [gate, done] after `sources`.
-        self::assertSame($sent, $this->events($this->resume($streamed)));
-        self::assertSame([$gate, $done], $this->events($this->resume($streamed, (string) $sources['id'])));
+        self::assertSame(TestSql::sortKeys($sent), TestSql::sortKeys($this->events($this->resume($streamed))));
+        self::assertSame(TestSql::sortKeys([$gate, $done]), TestSql::sortKeys($this->events($this->resume($streamed, (string) $sources['id']))));
     }
 
     public function testGuardFailuresFailOpenWithANoteInThePayload(): void
@@ -314,10 +315,10 @@ final class InjectionGuardTurnTest extends ApiTestCase
             self::assertSame('pass', $note['verdict'] ?? null, $case);
             if ('provider' === $case) {
                 self::assertStringStartsWith(GateReply::FAILURE_PROVIDER.': Overloaded', (string) ($note['failure'] ?? ''));
-                self::assertSame(['input_tokens' => 50, 'output_tokens' => 10], array_intersect_key((array) $final->getUsage(), ['input_tokens' => 0, 'output_tokens' => 0]));
+                self::assertSame(TestSql::sortKeys(['input_tokens' => 50, 'output_tokens' => 10]), TestSql::sortKeys(array_intersect_key((array) $final->getUsage(), ['input_tokens' => 0, 'output_tokens' => 0])));
             } else {
                 self::assertSame(GateReply::FAILURE_UNPARSABLE, $note['failure'] ?? null);
-                self::assertSame(['input_tokens' => 70, 'output_tokens' => 13, 'cached_input_tokens' => 0, 'reasoning_tokens' => 0, 'gates' => ['injection' => ['input_tokens' => 20, 'output_tokens' => 3]]], $final->getUsage());
+                self::assertSame(TestSql::sortKeys(['input_tokens' => 70, 'output_tokens' => 13, 'cached_input_tokens' => 0, 'reasoning_tokens' => 0, 'gates' => ['injection' => ['input_tokens' => 20, 'output_tokens' => 3]]]), TestSql::sortKeys($final->getUsage()));
                 self::assertSame(83, $this->reload($conversation)->getTokensUsed());
             }
             // The turn retrieved and answered after the failed guard.
@@ -379,7 +380,7 @@ final class InjectionGuardTurnTest extends ApiTestCase
         self::assertSame(ConversationLimitException::CODE_TOKEN_LIMIT, $refused->toArray(false)['code'] ?? null);
 
         // The token holder reads the refusal, never the reason.
-        $refusalId = (string) $this->dbal()->fetchOne("SELECT id FROM neuron_message WHERE conversation_id = :id AND role = 'assistant'", ['id' => $id]);
+        $refusalId = TestSql::uuid($this->dbal()->fetchOne("SELECT id FROM neuron_message WHERE conversation_id = :id AND role = 'assistant'", ['id' => $id], ['id' => TestSql::UUID]));
         foreach (['/api/conversations/'.$id.'/messages', '/api/messages/'.$refusalId] as $uri) {
             $read = $this->client->request('GET', $uri, ['headers' => ['Accept' => 'application/ld+json'] + AnonymousFixtures::tokenHeaders($token)]);
             self::assertSame(200, $read->getStatusCode(), $uri);
@@ -411,8 +412,8 @@ final class InjectionGuardTurnTest extends ApiTestCase
         self::assertResponseStatusCodeSame(201);
         $records = $this->records($conversation);
         $answer = $records[array_key_last($records)];
-        self::assertSame(['verdict' => 'pass', 'reason' => 'A maintenance question.', 'usage' => ['input_tokens' => 80, 'output_tokens' => 12]], $answer->getProviderPayload()['gates']['injection'] ?? null);
-        self::assertSame(['input_tokens' => 130, 'output_tokens' => 22, 'cached_input_tokens' => 0, 'reasoning_tokens' => 0, 'gates' => ['injection' => ['input_tokens' => 80, 'output_tokens' => 12]]], $answer->getUsage());
+        self::assertSame(TestSql::sortKeys(['verdict' => 'pass', 'reason' => 'A maintenance question.', 'usage' => ['input_tokens' => 80, 'output_tokens' => 12]]), TestSql::sortKeys($answer->getProviderPayload()['gates']['injection'] ?? null));
+        self::assertSame(TestSql::sortKeys(['input_tokens' => 130, 'output_tokens' => 22, 'cached_input_tokens' => 0, 'reasoning_tokens' => 0, 'gates' => ['injection' => ['input_tokens' => 80, 'output_tokens' => 12]]]), TestSql::sortKeys($answer->getUsage()));
 
         // Turn 2 is refused (streamed).
         self::queueVerdict($this->factory(), true);
@@ -506,3 +507,4 @@ final class InjectionGuardTurnTest extends ApiTestCase
         return $this->storeAgentVersion('guard-turn-'.$slug, $this->agentVersionConfiguration('guard-turn-'.$slug, self::guardConfiguration($overrides)));
     }
 }
+// - revised 2026-12-01 (MySQL 8)

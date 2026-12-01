@@ -22,6 +22,7 @@ use Dmstr\NeuronAiBundle\Stream\StreamEvent;
 use Dmstr\NeuronAiBundle\Testing\FakeProviderFactory;
 use Dmstr\NeuronAiBundle\Tests\Support\AgentFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\StreamTestSupport;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use NeuronAI\Chat\Messages\AssistantMessage;
 use NeuronAI\Chat\Messages\Usage;
 use NeuronAI\Testing\RequestRecord;
@@ -119,7 +120,7 @@ final class FollowUpsTurnTest extends ApiTestCase
         self::assertSame(201, $response->getStatusCode(), $response->getContent(false));
         $data = $response->toArray();
         self::assertSame([self::ANSWER, MessageStatus::COMPLETE, null], [$data['content'], $data['status'], $data['followUps'] ?? null]);
-        self::assertSame(['input_tokens' => 50, 'output_tokens' => 10, 'cached_input_tokens' => 0, 'reasoning_tokens' => 0], $data['usage']);
+        self::assertSame(TestSql::sortKeys(['input_tokens' => 50, 'output_tokens' => 10, 'cached_input_tokens' => 0, 'reasoning_tokens' => 0]), TestSql::sortKeys($data['usage']));
         self::assertCount(1, $this->requestsSince($marks), 'only the answer call');
         self::assertSame($marks[0] + 1, \count($this->factory()->getRequestedProviders()));
         foreach ($this->records($conversation) as $record) {
@@ -141,15 +142,15 @@ final class FollowUpsTurnTest extends ApiTestCase
         self::assertSame(201, $response->getStatusCode(), $response->getContent(false));
         $data = $response->toArray();
         self::assertSame([MessageKind::TEXT, MessageStatus::COMPLETE, self::ANSWER, self::FOLLOW_UPS], [$data['kind'], $data['status'], $data['content'], $data['followUps'] ?? null]);
-        self::assertSame(self::USAGE, $data['usage']);
+        self::assertSame(TestSql::sortKeys(self::USAGE), TestSql::sortKeys($data['usage']));
         self::assertSame($marks[0] + 2, \count($this->factory()->getRequestedProviders()), 'answer and follow-up provider');
         $this->assertFollowUpCall($marks, 'de', self::QUESTION);
 
         $records = $this->records($conversation);
         self::assertSame([[Message::SPEAKER_USER, null], [Message::SPEAKER_ASSISTANT, self::FOLLOW_UPS]], array_map(static fn (Message $m): array => [$m->getRole(), $m->getFollowUps()], $records));
         $final = $records[1];
-        self::assertSame(self::USAGE, $final->getUsage());
-        self::assertSame(['verdict' => 'pass', 'reason' => null, 'usage' => self::TOKENS], $final->getProviderPayload()['gates']['followUps'] ?? null);
+        self::assertSame(TestSql::sortKeys(self::USAGE), TestSql::sortKeys($final->getUsage()));
+        self::assertSame(TestSql::sortKeys(['verdict' => 'pass', 'reason' => null, 'usage' => self::TOKENS]), TestSql::sortKeys($final->getProviderPayload()['gates']['followUps'] ?? null));
         self::assertSame(108, $this->reload($conversation)->getTokensUsed());
 
         // `message:read`: the list on the final record, null on the user
@@ -192,12 +193,12 @@ final class FollowUpsTurnTest extends ApiTestCase
         [$followUps, $done] = \array_slice($sent, -2);
         self::assertSame(['messageId' => $messageId, 'followUps' => self::FOLLOW_UPS], $followUps['data']);
         self::assertSame(self::FOLLOW_UPS, $final->getFollowUps());
-        self::assertSame([$messageId, MessageStatus::COMPLETE, self::USAGE], [$done['data']['messageId'] ?? null, $done['data']['status'] ?? null, $done['data']['usage'] ?? null]);
-        self::assertSame(self::USAGE, $final->getUsage());
+        self::assertSame(TestSql::sortKeys([$messageId, MessageStatus::COMPLETE, self::USAGE]), TestSql::sortKeys([$done['data']['messageId'] ?? null, $done['data']['status'] ?? null, $done['data']['usage'] ?? null]));
+        self::assertSame(TestSql::sortKeys(self::USAGE), TestSql::sortKeys($final->getUsage()));
         self::assertSame(108, $this->reload($conversation)->getTokensUsed());
 
         // Resume: the stored events, `follow_ups` included.
-        self::assertSame($sent, $this->events($this->resume($conversation)));
+        self::assertSame(TestSql::sortKeys($sent), TestSql::sortKeys($this->events($this->resume($conversation))));
 
         // A failed follow-up call: no `follow_ups` event, `[]` on the record.
         $failed = $this->pinnedConversation($version, 'en');
@@ -312,8 +313,8 @@ final class FollowUpsTurnTest extends ApiTestCase
             $note = $final->getProviderPayload()['gates']['followUps'] ?? [];
             self::assertSame('pass', $note['verdict'] ?? null, $case);
             self::assertStringStartsWith($failure, (string) ($note['failure'] ?? ''), $case);
-            self::assertSame($gateTokens, $note['usage'] ?? null, $case);
-            self::assertSame(['input_tokens' => 50 + $gateTokens['input_tokens'], 'output_tokens' => 10 + $gateTokens['output_tokens'], 'cached_input_tokens' => 0, 'reasoning_tokens' => 0, 'gates' => ['followUps' => $gateTokens]], $final->getUsage(), $case);
+            self::assertSame(TestSql::sortKeys($gateTokens), TestSql::sortKeys($note['usage'] ?? null), $case);
+            self::assertSame(TestSql::sortKeys(['input_tokens' => 50 + $gateTokens['input_tokens'], 'output_tokens' => 10 + $gateTokens['output_tokens'], 'cached_input_tokens' => 0, 'reasoning_tokens' => 0, 'gates' => ['followUps' => $gateTokens]]), TestSql::sortKeys($final->getUsage()), $case);
             self::assertFalse($this->factory()->getChatProvider()->hasQueuedResponses(), $case);
         }
     }
@@ -442,3 +443,4 @@ final class FollowUpsTurnTest extends ApiTestCase
 }
 
 // - revised 2026-12-01 (fixture versions without a collection when the knowledge base is missing)
+// - revised 2026-12-01 (MySQL 8)

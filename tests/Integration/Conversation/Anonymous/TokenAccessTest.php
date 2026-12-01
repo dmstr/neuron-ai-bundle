@@ -17,6 +17,7 @@ use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestHeaderAuthenticator;
 use Dmstr\NeuronAiBundle\Tests\Support\AgentFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\AnonymousFixtures;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -406,7 +407,7 @@ final class TokenAccessTest extends ApiTestCase
      */
     private static function rows(Conversation $conversation): int
     {
-        return (int) self::connection()->fetchOne('SELECT COUNT(*) FROM neuron_conversation WHERE id = :id', ['id' => (string) $conversation->getId()]);
+        return (int) self::connection()->fetchOne('SELECT COUNT(*) FROM neuron_conversation WHERE id = :id', ['id' => $conversation->getId()], ['id' => TestSql::UUID]);
     }
 
     private static function anonymousCount(): int
@@ -467,3 +468,4 @@ final class TokenAccessTest extends ApiTestCase
 }
 
 // - revised 2026-12-01 (collections case in its own test, group knowledge-base)
+// - revised 2026-12-01 (MySQL 8)

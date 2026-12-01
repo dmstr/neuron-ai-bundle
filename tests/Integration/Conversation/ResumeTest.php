@@ -16,6 +16,7 @@ use Dmstr\NeuronAiBundle\Entity\Conversation;
 use Dmstr\NeuronAiBundle\Stream\StreamEvent;
 use Dmstr\NeuronAiBundle\Testing\RecordingStreamSink;
 use Dmstr\NeuronAiBundle\Tests\Support\StreamTestSupport;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use Symfony\Component\Uid\Uuid;
@@ -56,7 +57,7 @@ final class ResumeTest extends ApiTestCase
 
         $events = $this->events($this->resume($conversation, (string) $sent[1]['id']));
 
-        self::assertSame(\array_slice($sent, 2), $events);
+        self::assertSame(TestSql::sortKeys(\array_slice($sent, 2)), TestSql::sortKeys($events));
         self::assertSame(StreamEvent::DONE, $events[array_key_last($events)]['event']);
     }
 
@@ -73,7 +74,7 @@ final class ResumeTest extends ApiTestCase
         $events = $this->events($this->resume($conversation, (string) $sent[$lastResult]['id']));
 
         self::assertSame(StreamEvent::LIMIT, $events[0]['event']);
-        self::assertSame(\array_slice($sent, $lastResult + 1), $events);
+        self::assertSame(TestSql::sortKeys(\array_slice($sent, $lastResult + 1)), TestSql::sortKeys($events));
         self::assertSame($sent[0]['data']['messageId'], $events[0]['data']['messageId']);
         self::assertSame(StreamEvent::DONE, $events[array_key_last($events)]['event']);
         self::assertSame(ForcedClose::REASON_BOUND, $events[array_key_last($events)]['data']['closeReason']);
@@ -95,7 +96,7 @@ final class ResumeTest extends ApiTestCase
         $events = $this->events($this->resume($conversation, (string) $sent[$lastResult]['id']));
 
         self::assertSame([StreamEvent::TERMINAL_TOOL, StreamEvent::DONE], self::typesOf($events));
-        self::assertSame(\array_slice($sent, $lastResult + 1), $events);
+        self::assertSame(TestSql::sortKeys(\array_slice($sent, $lastResult + 1)), TestSql::sortKeys($events));
         self::assertSame($sent[0]['data']['messageId'], $events[0]['data']['messageId']);
         self::assertSame('search', $events[0]['data']['name']);
         self::assertSame('call_r2', $events[0]['data']['callId']);
@@ -103,22 +104,22 @@ final class ResumeTest extends ApiTestCase
         self::assertSame(TerminalClose::REASON, $events[1]['data']['closeReason']);
 
         // Without the header the whole stream is replayed, terminal_tool included.
-        self::assertSame($sent, $this->events($this->resume($conversation)));
+        self::assertSame(TestSql::sortKeys($sent), TestSql::sortKeys($this->events($this->resume($conversation))));
     }
 
     public function testResumeWithoutTheHeaderReplaysAllEvents(): void
     {
         [$conversation, $sent] = $this->completedTurn();
 
-        self::assertSame($sent, $this->events($this->resume($conversation)));
+        self::assertSame(TestSql::sortKeys($sent), TestSql::sortKeys($this->events($this->resume($conversation))));
     }
 
     public function testStaleIdReplaysAllEvents(): void
     {
         [$conversation, $sent] = $this->completedTurn();
 
-        self::assertSame($sent, $this->events($this->resume($conversation, '0')));
-        self::assertSame($sent, $this->events($this->resume($conversation, (string) ($sent[0]['id'] - 1))));
+        self::assertSame(TestSql::sortKeys($sent), TestSql::sortKeys($this->events($this->resume($conversation, '0'))));
+        self::assertSame(TestSql::sortKeys($sent), TestSql::sortKeys($this->events($this->resume($conversation, (string) ($sent[0]['id'] - 1)))));
     }
 
     #[DataProvider('malformedIds')]
@@ -155,7 +156,7 @@ final class ResumeTest extends ApiTestCase
 
         $events = $this->events($this->resume($conversation, null, ['X-Test-Roles' => 'ROLE_ADMIN', 'X-Test-User' => AccessTest::ADMIN]));
 
-        self::assertSame($sent, $events);
+        self::assertSame(TestSql::sortKeys($sent), TestSql::sortKeys($events));
     }
 
     public function testUnknownConversationAnswers404(): void
@@ -277,3 +278,4 @@ final class ResumeTest extends ApiTestCase
         return ['messageId' => (string) $messageId, 'status' => MessageStatus::COMPLETE, 'provider' => 'anthropic', 'model' => 'fake', 'usage' => null, 'closeReason' => null];
     }
 }
+// - revised 2026-12-01 (MySQL 8)

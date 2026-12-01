@@ -44,8 +44,14 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
  * The test runs down() first (the test schema is migrated), then up().
  * Everything runs in a transaction that tearDown() rolls back (PostgreSQL
  * DDL included).
+ *
+ * Group `postgresql`: on MySQL the migration only adds the columns through
+ * the schema API, without a backfill (no record there predates it), and its
+ * DDL commits implicitly, so the transaction of the test could not undo it,
+ * so a run on MySQL excludes the test.
  */
 #[Group('database')]
+#[Group('postgresql')]
 final class RecordModelReferenceMigrationTest extends KernelTestCase
 {
     use MigrationRunnerTrait;
@@ -261,3 +267,5 @@ final class RecordModelReferenceMigrationTest extends KernelTestCase
         return (int) $this->connection->fetchOne('SELECT COUNT(*) FROM neuron_provider_model');
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

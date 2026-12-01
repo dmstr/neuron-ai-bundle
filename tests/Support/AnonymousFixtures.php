@@ -167,11 +167,14 @@ abstract class AnonymousFixtures extends ApiTestCase
     }
 
     /**
+     * The conversation row as raw SQL returns it: UUID columns are 16 bytes
+     * on MySQL ({@see TestSql::uuid()}), booleans 1/0 ({@see TestSql::bool()}).
+     *
      * @return array<string, mixed> the conversation row
      */
     public static function row(string $id): array
     {
-        $row = self::connection()->fetchAssociative('SELECT * FROM neuron_conversation WHERE id = :id', ['id' => $id]);
+        $row = self::connection()->fetchAssociative('SELECT * FROM neuron_conversation WHERE id = :id', ['id' => $id], ['id' => TestSql::UUID]);
         self::assertIsArray($row, 'conversation '.$id);
 
         return $row;
@@ -265,3 +268,4 @@ abstract class AnonymousFixtures extends ApiTestCase
         return [$id, $version];
     }
 }
+// - revised 2026-12-01 (MySQL 8)

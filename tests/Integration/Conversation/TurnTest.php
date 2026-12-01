@@ -25,7 +25,9 @@ use Dmstr\NeuronAiBundle\Testing\FakeMcpTransportFactory;
 use Dmstr\NeuronAiBundle\Testing\FakeProviderFactory;
 use Dmstr\NeuronAiBundle\Testing\ProviderConnectionFixtures;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
+use Dmstr\NeuronAiBundle\Tests\Kernel\TestKernel;
 use Dmstr\NeuronAiBundle\Tests\Support\ConversationConnections;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Dmstr\NeuronPgvectorStore\PgVectorStore;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
@@ -90,11 +92,11 @@ final class TurnTest extends ApiTestCase
         /** @var Connection $connection */
         $connection = static::getContainer()->get('doctrine.dbal.default_connection');
         foreach ($this->conversationIds as $id) {
-            $connection->executeStatement('DELETE FROM neuron_conversation WHERE id = :id', ['id' => $id]);
+            $connection->delete('neuron_conversation', ['id' => $id], ['id' => TestSql::UUID]);
         }
         $connection->executeStatement('DELETE FROM dmstr_api_configuration WHERE name LIKE :prefix', ['prefix' => self::PREFIX.'%']);
         if ($this->usesStore) {
-            $connection->executeStatement('TRUNCATE embedding, neuron_collection CASCADE');
+            TestDatabase::truncate($connection, TestKernel::STORE_TABLE, 'neuron_collection');
         }
         parent::tearDown();
     }
@@ -292,7 +294,7 @@ final class TurnTest extends ApiTestCase
         self::assertFalse($call->isToolError());
         $payload = $final->getProviderPayload();
         self::assertSame('terminal', $payload['part'] ?? null);
-        self::assertSame(['name' => 'submit_answer', 'callId' => 'call-terminal'], $payload['tool'] ?? null);
+        self::assertSame(TestSql::sortKeys(['name' => 'submit_answer', 'callId' => 'call-terminal']), TestSql::sortKeys($payload['tool'] ?? null));
         self::assertArrayNotHasKey('message', $payload);
 
         // Not bounded: no limit record.
@@ -416,7 +418,7 @@ final class TurnTest extends ApiTestCase
 
         $data = $this->turn($conversation, ['content' => 'Farbe?'])->toArray();
 
-        self::assertSame(['input_tokens' => 30, 'output_tokens' => 4, 'cached_input_tokens' => 10, 'reasoning_tokens' => 0], $data['usage']);
+        self::assertSame(TestSql::sortKeys(['input_tokens' => 30, 'output_tokens' => 4, 'cached_input_tokens' => 10, 'reasoning_tokens' => 0]), TestSql::sortKeys($data['usage']));
     }
 
     public function testSchemaTurnAnswersWithAParsedRecord(): void
@@ -512,7 +514,7 @@ final class TurnTest extends ApiTestCase
         // A conversation stored before provider connections: provider and
         // model columns, no provider_connection_id.
         $conversation = $this->conversation();
-        static::getContainer()->get('doctrine.dbal.default_connection')->executeStatement('UPDATE neuron_conversation SET provider_connection_id = NULL WHERE id = :id', ['id' => (string) $conversation->getId()]);
+        static::getContainer()->get('doctrine.dbal.default_connection')->executeStatement('UPDATE neuron_conversation SET provider_connection_id = NULL WHERE id = :id', ['id' => $conversation->getId()], ['id' => TestSql::UUID]);
         $this->entityManager()->clear();
 
         $response = $this->turn($conversation, ['content' => 'Frage']);
@@ -688,3 +690,4 @@ final class TurnTest extends ApiTestCase
         return $entityManager;
     }
 }
+// - revised 2026-12-01 (MySQL 8)

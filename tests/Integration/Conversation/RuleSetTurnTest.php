@@ -23,6 +23,7 @@ use Dmstr\NeuronAiBundle\Tests\Support\AgentFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\AnonymousFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\ConversationConnections;
 use Dmstr\NeuronAiBundle\Tests\Support\StreamTestSupport;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
@@ -156,11 +157,11 @@ final class RuleSetTurnTest extends ApiTestCase
         self::assertSame([], $refusal->getSources());
         self::assertNull($refusal->getUsage());
         self::assertSame(['anthropic', FakeProviderFactory::ANTHROPIC_MODEL], [$refusal->getProvider(), $refusal->getModel()]);
-        self::assertSame([
+        self::assertSame(TestSql::sortKeys([
             'step' => 1,
             'part' => 'rule',
             'rule' => ['index' => 1, 'name' => 'secrets', 'match' => 'keywords', 'outcome' => 'refuse', 'template' => 'refusal', 'language' => 'en'],
-        ], $refusal->getProviderPayload());
+        ]), TestSql::sortKeys($refusal->getProviderPayload()));
         self::assertSame($before + 2, $this->reload($english)->getNextSequence());
 
         // `hours` has no English text: the default-language text.
@@ -219,12 +220,12 @@ final class RuleSetTurnTest extends ApiTestCase
         );
         self::assertSame([$before, $before + 1], array_map(static fn (Message $m): int => $m->getSequence(), $records));
         self::assertSame($before + 2, $this->reload($streamed)->getNextSequence());
-        self::assertSame($syncRecords[1]->getProviderPayload(), $final->getProviderPayload());
+        self::assertSame(TestSql::sortKeys($syncRecords[1]->getProviderPayload()), TestSql::sortKeys($final->getProviderPayload()));
         self::assertSame($syncRecords[1]->getContent(), $final->getContent());
 
         // Resume: everything without the header, [rule, done] after `sources`.
-        self::assertSame($sent, $this->events($this->resume($streamed)));
-        self::assertSame([$rule, $done], $this->events($this->resume($streamed, (string) $sources['id'])));
+        self::assertSame(TestSql::sortKeys($sent), TestSql::sortKeys($this->events($this->resume($streamed))));
+        self::assertSame(TestSql::sortKeys([$rule, $done]), TestSql::sortKeys($this->events($this->resume($streamed, (string) $sources['id']))));
     }
 
     public function testRuledTurnsAreCountedWithoutTokens(): void
@@ -394,3 +395,4 @@ final class RuleSetTurnTest extends ApiTestCase
         return $conversation;
     }
 }
+// - revised 2026-12-01 (MySQL 8)

@@ -10,6 +10,7 @@ use Dmstr\ApiConfiguration\Security\ConfigSecrets;
 use Dmstr\NeuronAiBundle\Testing\FakeModelLister;
 use Dmstr\NeuronAiBundle\Testing\ProviderConnectionFixtures;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Doctrine\DBAL\Connection;
 use PHPUnit\Framework\Attributes\Group;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
@@ -63,8 +64,9 @@ final class ProviderConnectionSeedFunctionalTest extends KernelTestCase
 
         $stored = self::storedConfig($before[self::PREFIX.'claude']);
         self::assertStringStartsWith('enc:v1:', $stored['api_key']);
-        self::assertSame(ProviderConnectionFixtures::anthropicConfig(self::KEY), static::getContainer()->get(ConfigSecrets::class)->decrypt($stored));
-        self::assertSame(ProviderConnectionFixtures::ollamaConfig('http://ollama:11434/api'), self::storedConfig($before[self::PREFIX.'local']));
+        // Read back from a JSON column: MySQL reorders the keys.
+        self::assertSame(TestSql::sortKeys(ProviderConnectionFixtures::anthropicConfig(self::KEY)), TestSql::sortKeys(static::getContainer()->get(ConfigSecrets::class)->decrypt($stored)));
+        self::assertSame(TestSql::sortKeys(ProviderConnectionFixtures::ollamaConfig('http://ollama:11434/api')), TestSql::sortKeys(self::storedConfig($before[self::PREFIX.'local'])));
 
         // A fresh kernel reads the rows back from the database, as a second
         // seed run would.
@@ -162,3 +164,5 @@ final class ProviderConnectionSeedFunctionalTest extends KernelTestCase
         return $connection;
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

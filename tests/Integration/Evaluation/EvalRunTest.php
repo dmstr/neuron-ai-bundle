@@ -29,6 +29,7 @@ use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestHeaderAuthenticator;
 use Dmstr\NeuronAiBundle\Tests\Support\AgentFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\EvalRunTestTrait;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Dmstr\SymfonyJobQueue\Entity\Job;
 use Dmstr\SymfonyJobQueue\Service\Job\JobProcessorRegistry;
 use Doctrine\DBAL\Connection;
@@ -252,7 +253,7 @@ final class EvalRunTest extends ApiTestCase
         self::assertSame(EvalResultStatus::COMPLETED, $refused['status'], (string) $refused['error_message']);
         self::assertNull($refused['error_message']);
         self::assertSame([80, 12], [(int) $refused['tokens_input'], (int) $refused['tokens_output']]);
-        $records = $this->dbal()->fetchAllAssociative("SELECT kind, close_reason, content FROM neuron_message WHERE conversation_id = :id AND role = 'assistant' ORDER BY sequence", ['id' => $refused['conversation_id']]);
+        $records = $this->dbal()->fetchAllAssociative("SELECT kind, close_reason, content FROM neuron_message WHERE conversation_id = :id AND role = 'assistant' ORDER BY sequence", ['id' => $refused['conversation_id']], ['id' => TestSql::UUID]);
         self::assertSame([['kind' => MessageKind::INJECTION_REFUSAL, 'close_reason' => MessageKind::INJECTION_REFUSAL, 'content' => InjectionGuardTurnTest::REFUSAL_DE]], $records);
         self::assertSame(1, (int) $this->conversationRow((string) $refused['conversation_id'])['turn_count']);
 
@@ -281,8 +282,8 @@ final class EvalRunTest extends ApiTestCase
         self::assertCount(1, $results);
         self::assertSame(EvalResultStatus::COMPLETED, $results[0]['status'], (string) $results[0]['error_message']);
         self::assertSame([90, 18], [(int) $results[0]['tokens_input'], (int) $results[0]['tokens_output']]);
-        $stored = $this->dbal()->fetchOne("SELECT follow_ups FROM neuron_message WHERE conversation_id = :id AND role = 'assistant' ORDER BY sequence DESC LIMIT 1", ['id' => $results[0]['conversation_id']]);
-        self::assertSame(FollowUpsTurnTest::FOLLOW_UPS, json_decode((string) $stored, true));
+        $stored = $this->dbal()->fetchOne("SELECT follow_ups FROM neuron_message WHERE conversation_id = :id AND role = 'assistant' ORDER BY sequence DESC LIMIT 1", ['id' => $results[0]['conversation_id']], ['id' => TestSql::UUID]);
+        self::assertSame(FollowUpsTurnTest::FOLLOW_UPS, TestSql::json($stored));
 
         // The run's total includes the follow-up tokens.
         self::assertSame(108, (int) $this->runRow($run['id'])['tokens_total']);
@@ -322,7 +323,7 @@ final class EvalRunTest extends ApiTestCase
         self::assertSame(EvalResultStatus::COMPLETED, $refused['status'], (string) $refused['error_message']);
         self::assertNull($refused['error_message']);
         self::assertSame([80, 12], [(int) $refused['tokens_input'], (int) $refused['tokens_output']]);
-        $records = $this->dbal()->fetchAllAssociative("SELECT kind, close_reason, content FROM neuron_message WHERE conversation_id = :id AND role = 'assistant' ORDER BY sequence", ['id' => $refused['conversation_id']]);
+        $records = $this->dbal()->fetchAllAssociative("SELECT kind, close_reason, content FROM neuron_message WHERE conversation_id = :id AND role = 'assistant' ORDER BY sequence", ['id' => $refused['conversation_id']], ['id' => TestSql::UUID]);
         self::assertSame([['kind' => MessageKind::UNANSWERABLE_REFUSAL, 'close_reason' => MessageKind::UNANSWERABLE_REFUSAL, 'content' => AnswerabilityCheckTurnTest::REFUSAL_DE]], $records);
         self::assertSame(1, (int) $this->conversationRow((string) $refused['conversation_id'])['turn_count']);
 
@@ -340,8 +341,8 @@ final class EvalRunTest extends ApiTestCase
         // As if the worker died after the first question: one result left,
         // the run still running.
         $results = $this->results($run['id']);
-        $this->dbal()->executeStatement('DELETE FROM neuron_eval_result WHERE eval_run_id = :run AND id <> :keep', ['run' => $run['id'], 'keep' => $results[0]['id']]);
-        $this->dbal()->executeStatement("UPDATE neuron_eval_run SET status = 'running', finished_at = NULL WHERE id = :run", ['run' => $run['id']]);
+        $this->dbal()->executeStatement('DELETE FROM neuron_eval_result WHERE eval_run_id = :run AND id <> :keep', ['run' => $run['id'], 'keep' => $results[0]['id']], ['run' => TestSql::UUID, 'keep' => TestSql::UUID]);
+        $this->dbal()->executeStatement("UPDATE neuron_eval_run SET status = 'running', finished_at = NULL WHERE id = :run", ['run' => $run['id']], ['run' => TestSql::UUID]);
 
         $job = $this->runJob($run['jobId']);
         $resultData = (array) $job->getResultData();
@@ -391,7 +392,7 @@ final class EvalRunTest extends ApiTestCase
         $report = new BatchReport();
         $runner->run($entity, $report, function (EvalRun $run, BatchReport $report): void {
             if (1 === $report->done()) {
-                $this->dbal()->executeStatement('UPDATE neuron_eval_run SET cancel_requested_at = NOW() WHERE id = :id', ['id' => (string) $run->getId()]);
+                $this->dbal()->executeStatement('UPDATE neuron_eval_run SET cancel_requested_at = :now WHERE id = :id', ['now' => TestSql::now(), 'id' => $run->getId()], ['now' => TestSql::TIMESTAMP, 'id' => TestSql::UUID]);
             }
         });
 
@@ -434,7 +435,7 @@ final class EvalRunTest extends ApiTestCase
         }
 
         // No active question.
-        $this->dbal()->executeStatement("UPDATE neuron_eval_question SET status = 'archived' WHERE key LIKE :prefix", ['prefix' => self::PREFIX.'%']);
+        $this->dbal()->executeStatement("UPDATE neuron_eval_question SET status = 'archived' WHERE ".$this->dbal()->quoteIdentifier('key').' LIKE :prefix', ['prefix' => self::PREFIX.'%']);
         if (0 !== (int) $this->dbal()->fetchOne("SELECT COUNT(*) FROM neuron_eval_question WHERE status = 'active'")) {
             self::markTestIncomplete('Active questions of another test are left in the database.');
         }
@@ -529,7 +530,7 @@ final class EvalRunTest extends ApiTestCase
         self::assertSame(array_map(static fn (int $i): string => $chunks[$i], self::RANK_TWO_POOL), $this->sourceContents((string) $byKey[self::PREFIX.'c-rank-two']['conversation_id']));
         self::assertSame([], $this->sourceContents((string) $byKey[self::PREFIX.self::RULED]['conversation_id']));
         foreach (['a-rank-one', 'c-rank-two', self::RULED] as $key) {
-            self::assertSame(2, (int) $this->dbal()->fetchOne('SELECT COUNT(*) FROM neuron_message WHERE conversation_id = :id', ['id' => $byKey[self::PREFIX.$key]['conversation_id']]), $key);
+            self::assertSame(2, (int) $this->dbal()->fetchOne('SELECT COUNT(*) FROM neuron_message WHERE conversation_id = :id', ['id' => $byKey[self::PREFIX.$key]['conversation_id']], ['id' => TestSql::UUID]), $key);
         }
 
         // Guard: the pinned order is what the fake vectors give, and what
@@ -661,8 +662,8 @@ final class EvalRunTest extends ApiTestCase
 
             public function postFlush(): void
             {
-                if (2 <= (int) $this->connection->fetchOne('SELECT COUNT(*) FROM neuron_eval_result WHERE eval_run_id = :run', ['run' => $this->run])) {
-                    $this->connection->executeStatement('UPDATE neuron_eval_run SET cancel_requested_at = NOW() WHERE id = :run AND cancel_requested_at IS NULL', ['run' => $this->run]);
+                if (2 <= (int) $this->connection->fetchOne('SELECT COUNT(*) FROM neuron_eval_result WHERE eval_run_id = :run', ['run' => $this->run], ['run' => TestSql::UUID])) {
+                    $this->connection->executeStatement('UPDATE neuron_eval_run SET cancel_requested_at = :now WHERE id = :run AND cancel_requested_at IS NULL', ['now' => TestSql::now(), 'run' => $this->run], ['now' => TestSql::TIMESTAMP, 'run' => TestSql::UUID]);
                 }
             }
         };
@@ -694,8 +695,8 @@ final class EvalRunTest extends ApiTestCase
 
         // As if the worker died after two questions.
         $keep = array_slice(array_column($this->results($run['id']), 'id'), 0, 2);
-        $this->dbal()->executeStatement('DELETE FROM neuron_eval_result WHERE eval_run_id = :run AND id NOT IN (:a, :b)', ['run' => $run['id'], 'a' => $keep[0], 'b' => $keep[1]]);
-        $this->dbal()->executeStatement("UPDATE neuron_eval_run SET status = 'running', finished_at = NULL, recall = NULL, mrr = NULL, questions_measured = NULL, questions_negative = NULL, questions_unmeasured = NULL, questions_retrieval_failed = NULL WHERE id = :run", ['run' => $run['id']]);
+        $this->dbal()->executeStatement('DELETE FROM neuron_eval_result WHERE eval_run_id = :run AND id NOT IN (:a, :b)', ['run' => $run['id'], 'a' => $keep[0], 'b' => $keep[1]], ['run' => TestSql::UUID, 'a' => TestSql::UUID, 'b' => TestSql::UUID]);
+        $this->dbal()->executeStatement("UPDATE neuron_eval_run SET status = 'running', finished_at = NULL, recall = NULL, mrr = NULL, questions_measured = NULL, questions_negative = NULL, questions_unmeasured = NULL, questions_retrieval_failed = NULL WHERE id = :run", ['run' => $run['id']], ['run' => TestSql::UUID]);
 
         $job = $this->runJob($run['jobId']);
         self::assertSame(2, ((array) $job->getResultData())['skipped']);
@@ -723,8 +724,7 @@ final class EvalRunTest extends ApiTestCase
         $this->retrievalQuestions();
         $run = $this->start((string) $version->getId())->toArray();
 
-        $this->dbal()->executeStatement('CREATE OR REPLACE FUNCTION '.self::FAIL_TRIGGER."() RETURNS trigger AS \$\$ BEGIN IF NEW.status = 'completed' THEN RAISE EXCEPTION 'simulated database error'; END IF; RETURN NEW; END \$\$ LANGUAGE plpgsql");
-        $this->dbal()->executeStatement('CREATE TRIGGER '.self::FAIL_TRIGGER.' BEFORE UPDATE ON neuron_eval_run FOR EACH ROW EXECUTE FUNCTION '.self::FAIL_TRIGGER.'()');
+        self::createFailTrigger($this->dbal());
 
         $this->armFixtures();
         $entityManager = $this->entityManager();
@@ -771,7 +771,7 @@ final class EvalRunTest extends ApiTestCase
         $run = $this->start((string) $version->getId())->toArray();
         self::assertSame(6, $run['questionsTotal']);
 
-        $this->dbal()->executeStatement("UPDATE neuron_eval_question SET status = 'archived' WHERE key = :key", ['key' => self::PREFIX.'e-unmeasured']);
+        $this->dbal()->update('neuron_eval_question', ['status' => 'archived'], [$this->dbal()->quoteIdentifier('key') => self::PREFIX.'e-unmeasured']);
 
         $job = $this->runJob($run['jobId']);
         self::assertSame(100, $job->getProgress());
@@ -780,8 +780,8 @@ final class EvalRunTest extends ApiTestCase
         self::assertSame([0.75, 0.625, 4, 1, 0, 0], $this->aggregates($run['id']));
 
         // Redelivery after archiving an answered question: it still counts.
-        $this->dbal()->executeStatement("UPDATE neuron_eval_question SET status = 'archived' WHERE key = :key", ['key' => self::PREFIX.'a-rank-one']);
-        $this->dbal()->executeStatement("UPDATE neuron_eval_run SET status = 'running', finished_at = NULL WHERE id = :run", ['run' => $run['id']]);
+        $this->dbal()->update('neuron_eval_question', ['status' => 'archived'], [$this->dbal()->quoteIdentifier('key') => self::PREFIX.'a-rank-one']);
+        $this->dbal()->executeStatement("UPDATE neuron_eval_run SET status = 'running', finished_at = NULL WHERE id = :run", ['run' => $run['id']], ['run' => TestSql::UUID]);
         $job = $this->runJob($run['jobId']);
         self::assertSame(5, (int) $this->runRow($run['id'])['questions_total']);
         self::assertSame(5, ((array) $job->getResultData())['skipped']);
@@ -860,7 +860,7 @@ final class EvalRunTest extends ApiTestCase
      */
     private function retrievalOnlyColumn(string $id): int
     {
-        return (int) $this->dbal()->fetchOne('SELECT retrieval_only::int FROM neuron_eval_run WHERE id = :id', ['id' => $id]);
+        return TestSql::bool($this->dbal()->fetchOne('SELECT retrieval_only FROM neuron_eval_run WHERE id = :id', ['id' => $id], ['id' => TestSql::UUID])) ? 1 : 0;
     }
 
     /**
@@ -868,10 +868,10 @@ final class EvalRunTest extends ApiTestCase
      */
     private function conversationRow(string $id): array
     {
-        $row = $this->dbal()->fetchAssociative('SELECT * FROM neuron_conversation WHERE id = :id', ['id' => $id]);
+        $row = $this->dbal()->fetchAssociative('SELECT * FROM neuron_conversation WHERE id = :id', ['id' => $id], ['id' => TestSql::UUID]);
         self::assertIsArray($row, 'Conversation '.$id.' is missing.');
 
-        return $row;
+        return TestSql::uuidColumns($row, 'id', 'agent_version', 'provider_connection_id', 'provider_model_id');
     }
 
     /**
@@ -880,7 +880,7 @@ final class EvalRunTest extends ApiTestCase
     private function assistantContents(string $conversationId): array
     {
         /** @var list<string|null> $contents */
-        $contents = $this->dbal()->fetchFirstColumn("SELECT content FROM neuron_message WHERE conversation_id = :id AND role = 'assistant' ORDER BY sequence", ['id' => $conversationId]);
+        $contents = $this->dbal()->fetchFirstColumn("SELECT content FROM neuron_message WHERE conversation_id = :id AND role = 'assistant' ORDER BY sequence", ['id' => $conversationId], ['id' => TestSql::UUID]);
 
         return $contents;
     }
@@ -906,7 +906,7 @@ final class EvalRunTest extends ApiTestCase
      */
     private function sourceContents(string $conversationId): array
     {
-        $sources = $this->dbal()->fetchOne("SELECT sources FROM neuron_message WHERE conversation_id = :id AND role = 'assistant' ORDER BY sequence DESC LIMIT 1", ['id' => $conversationId]);
+        $sources = $this->dbal()->fetchOne("SELECT sources FROM neuron_message WHERE conversation_id = :id AND role = 'assistant' ORDER BY sequence DESC LIMIT 1", ['id' => $conversationId], ['id' => TestSql::UUID]);
         $decoded = \is_string($sources) ? json_decode($sources, true, 512, \JSON_THROW_ON_ERROR) : null;
 
         return array_values(array_map(static fn (array $source): string => (string) $source['content'], $decoded ?? []));
@@ -917,3 +917,5 @@ final class EvalRunTest extends ApiTestCase
         return (int) $this->dbal()->fetchOne('SELECT COUNT(*) FROM neuron_eval_run');
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

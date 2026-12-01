@@ -11,6 +11,7 @@ use ApiPlatform\Symfony\Bundle\Test\Client;
 use Dmstr\NeuronAiBundle\Testing\FakeMcpTransportFactory;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestHeaderAuthenticator;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Doctrine\DBAL\Connection;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -293,7 +294,7 @@ final class McpConnectionResourceTest extends ApiTestCase
      */
     public static function storedConfig(string $id): array
     {
-        return json_decode((string) self::connection()->fetchOne('SELECT config_json FROM dmstr_api_configuration WHERE id = :id', ['id' => $id]), true, flags: \JSON_THROW_ON_ERROR);
+        return json_decode((string) self::connection()->fetchOne('SELECT config_json FROM dmstr_api_configuration WHERE id = :id', ['id' => $id], ['id' => TestSql::UUID]), true, flags: \JSON_THROW_ON_ERROR);
     }
 
     public static function rowCount(): int
@@ -384,3 +385,5 @@ final class McpConnectionResourceTest extends ApiTestCase
         return array_column($response->toArray(false)['violations'] ?? [], 'propertyPath');
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

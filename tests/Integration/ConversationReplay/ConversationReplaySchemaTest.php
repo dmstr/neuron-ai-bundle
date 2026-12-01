@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace Dmstr\NeuronAiBundle\Tests\Integration\ConversationReplay;
 
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -21,7 +22,8 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
  * anonymous purge deletes with DQL and no ORM cascade runs; the replay
  * conversation with CASCADE; the target version with RESTRICT), the named
  * indexes, and an empty ORM schema diff for the table . Needs the migrated
- * test database; runs in CI.
+ * test database; runs in CI, on PostgreSQL and MySQL (through the DBAL
+ * schema manager, {@see TestSql}).
  */
 #[Group('database')]
 final class ConversationReplaySchemaTest extends KernelTestCase
@@ -42,32 +44,28 @@ final class ConversationReplaySchemaTest extends KernelTestCase
      */
     public static function foreignKeys(): iterable
     {
-        // confdeltype: c = cascade, n = set null, r = restrict
-        yield 'replay conversation' => ['conversation_id', 'neuron_conversation', 'c'];
-        yield 'source' => ['source_conversation_id', 'neuron_conversation', 'n'];
-        yield 'target version' => ['target_version_id', 'neuron_agent_version', 'r'];
+        // RESTRICT reads as NO ACTION on MySQL, see testForeignKeyDeleteRules().
+        yield 'replay conversation' => ['conversation_id', 'neuron_conversation', 'CASCADE'];
+        yield 'source' => ['source_conversation_id', 'neuron_conversation', 'SET NULL'];
+        yield 'target version' => ['target_version_id', 'neuron_agent_version', 'RESTRICT'];
     }
 
     #[DataProvider('foreignKeys')]
     public function testForeignKeyDeleteRules(string $column, string $references, string $rule): void
     {
-        self::assertSame([$references, $rule], array_values($this->connection->fetchNumeric(
-            "SELECT confrelid::regclass::text, confdeltype FROM pg_constraint
-             WHERE conrelid = '".self::TABLE."'::regclass AND contype = 'f'
-               AND conkey = ARRAY[(SELECT attnum FROM pg_attribute WHERE attrelid = '".self::TABLE."'::regclass AND attname = :column)]",
-            ['column' => $column],
-        ) ?: []));
+        // MySQL treats RESTRICT and NO ACTION alike and reports no difference.
+        $expected = 'RESTRICT' === $rule ? TestSql::restrict($this->connection) : $rule;
+
+        self::assertSame([$references, $expected], TestSql::foreignKey($this->connection, self::TABLE, $column));
     }
 
     public function testNamedIndexes(): void
     {
-        $indexes = $this->connection->fetchAllKeyValue(
-            "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = :table",
-            ['table' => self::TABLE],
-        );
+        $indexes = TestSql::indexes($this->connection, self::TABLE);
 
-        self::assertStringContainsString('UNIQUE INDEX', $indexes['uniq_neuron_conversation_replay_conversation'] ?? '');
-        self::assertStringContainsString('(conversation_id)', $indexes['uniq_neuron_conversation_replay_conversation'] ?? '');
+        self::assertArrayHasKey('uniq_neuron_conversation_replay_conversation', $indexes);
+        self::assertTrue($indexes['uniq_neuron_conversation_replay_conversation']->isUnique());
+        self::assertSame(['conversation_id'], $indexes['uniq_neuron_conversation_replay_conversation']->getColumns());
         foreach (['source', 'target_version', 'owner_subject', 'status'] as $suffix) {
             self::assertArrayHasKey('idx_neuron_conversation_replay_'.$suffix, $indexes);
         }
@@ -88,3 +86,5 @@ final class ConversationReplaySchemaTest extends KernelTestCase
         }
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

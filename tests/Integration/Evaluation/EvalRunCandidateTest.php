@@ -11,6 +11,7 @@ use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestHeaderAuthenticator;
 use Dmstr\NeuronAiBundle\Tests\Support\AgentFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\EvalRunTestTrait;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
@@ -169,7 +170,7 @@ final class EvalRunCandidateTest extends ApiTestCase
      */
     private function versionCountOf(string $agentId): int
     {
-        return (int) $this->dbal()->fetchOne('SELECT COUNT(*) FROM neuron_agent_version WHERE agent_id = :agent', ['agent' => $agentId]);
+        return (int) $this->dbal()->fetchOne('SELECT COUNT(*) FROM neuron_agent_version WHERE agent_id = :agent', ['agent' => $agentId], ['agent' => TestSql::UUID]);
     }
 
     private function runCountOfTestAgents(): int
@@ -182,3 +183,4 @@ final class EvalRunCandidateTest extends ApiTestCase
 }
 
 // - revised 2026-12-01 (unknown-collection refusal in its own knowledge-base test)
+// - revised 2026-12-01 (MySQL 8)

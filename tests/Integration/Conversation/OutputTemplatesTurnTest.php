@@ -21,6 +21,7 @@ use Dmstr\NeuronAiBundle\Stream\StreamEvent;
 use Dmstr\NeuronAiBundle\Tests\Support\AgentFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\ConversationConnections;
 use Dmstr\NeuronAiBundle\Tests\Support\StreamTestSupport;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use NeuronAI\Chat\Messages\Message as NeuronMessage;
 use NeuronAI\Chat\Messages\ToolCallMessage;
 use NeuronAI\Testing\RequestRecord;
@@ -122,9 +123,9 @@ final class OutputTemplatesTurnTest extends ApiTestCase
         self::assertSame('Every 500 hours.', $record->getContent());
 
         // Resume: everything without the header, [frame, done] after the last token.
-        self::assertSame($sent, $this->events($this->resume($streamed)));
+        self::assertSame(TestSql::sortKeys($sent), TestSql::sortKeys($this->events($this->resume($streamed))));
         $lastToken = max(array_keys($types, StreamEvent::TOKEN, true));
-        self::assertSame(\array_slice($sent, -2), $this->events($this->resume($streamed, (string) $sent[$lastToken]['id'])));
+        self::assertSame(TestSql::sortKeys(\array_slice($sent, -2)), TestSql::sortKeys($this->events($this->resume($streamed, (string) $sent[$lastToken]['id']))));
     }
 
     public function testForcedAnswersAreFramedAndUseTheLimitTexts(): void
@@ -232,7 +233,7 @@ final class OutputTemplatesTurnTest extends ApiTestCase
         self::assertSame(['messageId' => (string) $record->getId()] + self::FRAME_DE, $sent[\count($sent) - 2]['data']);
         self::assertSame([MessageStatus::COMPLETE, ForcedClose::REASON_BOUND], [$sent[\count($sent) - 1]['data']['status'], $sent[\count($sent) - 1]['data']['closeReason']]);
         self::assertSame([MessageKind::TEXT, MessageStatus::COMPLETE, self::FALLBACK, self::FRAME_DE], [$record->getKind(), $record->getStatus(), $record->getContent(), $record->getFrame()]);
-        self::assertSame($sent, $this->events($this->resume($streamed)));
+        self::assertSame(TestSql::sortKeys($sent), TestSql::sortKeys($this->events($this->resume($streamed))));
     }
 
     public function testFallbackOfTheLastUserTurnIsSentAfterTheTurnLimit(): void
@@ -499,3 +500,4 @@ final class OutputTemplatesTurnTest extends ApiTestCase
         return array_values(array_map(static fn (NeuronMessage $m): string => (string) $m->getContent(), $record->messages));
     }
 }
+// - revised 2026-12-01 (MySQL 8)

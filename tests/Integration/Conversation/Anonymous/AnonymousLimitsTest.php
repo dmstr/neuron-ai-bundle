@@ -17,6 +17,7 @@ use Dmstr\NeuronAiBundle\Testing\FakeProviderFactory;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Support\AgentFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\AnonymousFixtures;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use NeuronAI\Chat\Messages\AssistantMessage;
 use NeuronAI\Chat\Messages\Usage;
 use PHPUnit\Framework\Attributes\Group;
@@ -67,7 +68,7 @@ final class AnonymousLimitsTest extends ApiTestCase
     {
         $connection = AnonymousFixtures::connection();
         foreach ($this->userConversations as $id) {
-            $connection->executeStatement('DELETE FROM neuron_conversation WHERE id = :id', ['id' => $id]);
+            $connection->delete('neuron_conversation', ['id' => $id], ['id' => TestSql::UUID]);
         }
         AnonymousFixtures::cleanUp();
         parent::tearDown();
@@ -155,9 +156,11 @@ final class AnonymousLimitsTest extends ApiTestCase
     {
         [$id, $token] = $this->anonymousConversation();
         // Default retention: 30 days.
-        AnonymousFixtures::connection()->executeStatement(
-            "UPDATE neuron_conversation SET created_at = NOW() - INTERVAL '31 days' WHERE id = :id",
+        AnonymousFixtures::connection()->update(
+            'neuron_conversation',
+            ['created_at' => TestSql::now()->modify('-31 days')],
             ['id' => $id],
+            ['created_at' => TestSql::TIMESTAMP, 'id' => TestSql::UUID],
         );
         $calls = $this->calls();
 
@@ -353,7 +356,7 @@ final class AnonymousLimitsTest extends ApiTestCase
      */
     private function turn(string $token, array $body): ResponseInterface
     {
-        $id = (string) AnonymousFixtures::connection()->fetchOne('SELECT id FROM neuron_conversation WHERE token_hash = :hash', ['hash' => CapabilityToken::hash($token)]);
+        $id = TestSql::uuid(AnonymousFixtures::connection()->fetchOne('SELECT id FROM neuron_conversation WHERE token_hash = :hash', ['hash' => CapabilityToken::hash($token)]));
 
         return $this->client->request('POST', '/api/conversations/'.$id.'/messages', [
             'headers' => AnonymousFixtures::tokenHeaders($token),
@@ -368,7 +371,7 @@ final class AnonymousLimitsTest extends ApiTestCase
      */
     private function streamTurn(string $token, array $body): ResponseInterface
     {
-        $id = (string) AnonymousFixtures::connection()->fetchOne('SELECT id FROM neuron_conversation WHERE token_hash = :hash', ['hash' => CapabilityToken::hash($token)]);
+        $id = TestSql::uuid(AnonymousFixtures::connection()->fetchOne('SELECT id FROM neuron_conversation WHERE token_hash = :hash', ['hash' => CapabilityToken::hash($token)]));
 
         return $this->client->request('POST', '/api/conversations/'.$id.'/stream', [
             'headers' => ['Content-Type' => 'application/json', 'Accept' => 'text/event-stream'] + AnonymousFixtures::tokenHeaders($token),
@@ -398,7 +401,7 @@ final class AnonymousLimitsTest extends ApiTestCase
 
     private function messageCount(string $id): int
     {
-        return (int) AnonymousFixtures::connection()->fetchOne('SELECT COUNT(*) FROM neuron_message WHERE conversation_id = :id', ['id' => $id]);
+        return (int) AnonymousFixtures::connection()->fetchOne('SELECT COUNT(*) FROM neuron_message WHERE conversation_id = :id', ['id' => $id], ['id' => TestSql::UUID]);
     }
 
     private function factory(): FakeProviderFactory
@@ -409,3 +412,4 @@ final class AnonymousLimitsTest extends ApiTestCase
         return $factory;
     }
 }
+// - revised 2026-12-01 (MySQL 8)

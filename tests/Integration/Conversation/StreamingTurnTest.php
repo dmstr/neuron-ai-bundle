@@ -25,6 +25,7 @@ use Dmstr\NeuronAiBundle\Stream\StreamEvent;
 use Dmstr\NeuronAiBundle\Testing\FakeProviderFactory;
 use Dmstr\NeuronAiBundle\Tests\Support\ConversationConnections;
 use Dmstr\NeuronAiBundle\Tests\Support\StreamTestSupport;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Dmstr\NeuronPgvectorStore\PgVectorStore;
 use NeuronAI\Chat\Messages\AssistantMessage;
 use NeuronAI\Chat\Messages\Usage;
@@ -98,7 +99,7 @@ final class StreamingTurnTest extends ApiTestCase
         self::assertSame('anthropic', $done['provider']);
         self::assertSame(FakeProviderFactory::ANTHROPIC_MODEL, $done['model']);
         self::assertSame(ConversationConnections::ANTHROPIC, $done['connection']);
-        self::assertSame(['input_tokens' => 30, 'output_tokens' => 4, 'cached_input_tokens' => 10, 'reasoning_tokens' => 0], $done['usage']);
+        self::assertSame(TestSql::sortKeys(['input_tokens' => 30, 'output_tokens' => 4, 'cached_input_tokens' => 10, 'reasoning_tokens' => 0]), TestSql::sortKeys($done['usage']));
         self::assertSame(['messageId', 'status', 'provider', 'model', 'connection', 'usage', 'closeReason'], array_keys($done));
         self::assertNull($done['closeReason']);
         self::assertNotContains(StreamEvent::LIMIT, $types);
@@ -120,7 +121,8 @@ final class StreamingTurnTest extends ApiTestCase
             if (0 === $index) {
                 $seen = array_map(static fn (array $row): array => [(int) $row[0], (string) $row[1]], $this->dbal()->fetchAllNumeric(
                     'SELECT sequence, status FROM neuron_message WHERE conversation_id = :id AND role = :role',
-                    ['id' => (string) $conversation->getId(), 'role' => Message::SPEAKER_ASSISTANT],
+                    ['id' => $conversation->getId(), 'role' => Message::SPEAKER_ASSISTANT],
+                    ['id' => TestSql::UUID],
                 ));
             }
         });
@@ -366,7 +368,7 @@ final class StreamingTurnTest extends ApiTestCase
         $events = $this->events($this->stream($conversation, ['content' => 'Spindel?', 'maxToolCalls' => 1]));
 
         self::assertContains(StreamEvent::LIMIT, self::typesOf($events));
-        $ofConversation = $this->dbal()->fetchFirstColumn('SELECT DISTINCT type FROM neuron_stream_event WHERE conversation_id = :id', ['id' => (string) $conversation->getId()]);
+        $ofConversation = $this->dbal()->fetchFirstColumn('SELECT DISTINCT type FROM neuron_stream_event WHERE conversation_id = :id', ['id' => $conversation->getId()], ['id' => TestSql::UUID]);
         self::assertContains(StreamEvent::LIMIT, $ofConversation);
         self::assertSame([], array_values(array_intersect($ofConversation, StreamEvent::RESERVED)));
         self::assertSame([], array_values(array_intersect($this->dbal()->fetchFirstColumn('SELECT DISTINCT type FROM neuron_stream_event'), StreamEvent::RESERVED)));
@@ -390,7 +392,7 @@ final class StreamingTurnTest extends ApiTestCase
         self::assertSame([MessageStatus::ABORTED, null, 'Alle 500'], [$final->getStatus(), $final->getError(), $final->getContent()]);
         self::assertSame(
             ['status' => MessageStatus::ABORTED, 'error' => null, 'content' => 'Alle 500', 'close_reason' => null],
-            $this->dbal()->fetchAssociative('SELECT status, error, content, close_reason FROM neuron_message WHERE id = :id', ['id' => (string) $final->getId()]),
+            $this->dbal()->fetchAssociative('SELECT status, error, content, close_reason FROM neuron_message WHERE id = :id', ['id' => $final->getId()], ['id' => TestSql::UUID]),
         );
         // Without a result the turn is not counted again.
         self::assertSame($turnCount, $this->reload($conversation)->getTurnCount());
@@ -726,3 +728,4 @@ final class StreamingTurnTest extends ApiTestCase
             ->addDocuments($locator->for(ConversationConnections::ollama(), 'nomic-embed-text')->embedDocuments($documents));
     }
 }
+// - revised 2026-12-01 (MySQL 8)

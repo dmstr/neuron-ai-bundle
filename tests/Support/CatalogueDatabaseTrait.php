@@ -107,7 +107,8 @@ trait CatalogueDatabaseTrait
     }
 
     /**
-     * Catalogue rows of a connection, straight from the database.
+     * Catalogue rows of a connection, straight from the database (the
+     * UUID columns as RFC 4122 text, the rest as read).
      *
      * @return array<string, array<string, mixed>> keyed by tool name
      */
@@ -115,10 +116,11 @@ trait CatalogueDatabaseTrait
     {
         $rows = self::dbal()->fetchAllAssociative(
             'SELECT * FROM neuron_mcp_tool WHERE api_configuration_id = :id ORDER BY name',
-            ['id' => (string) $connection->getId()],
+            ['id' => $connection->getId()],
+            ['id' => TestSql::UUID],
         );
 
-        return array_column($rows, null, 'name');
+        return array_column(array_map(static fn (array $row): array => TestSql::uuidColumns($row, 'id', 'api_configuration_id'), $rows), null, 'name');
     }
 
     private static function jobCount(): int
@@ -168,3 +170,4 @@ trait CatalogueDatabaseTrait
         return $connection;
     }
 }
+// - revised 2026-12-01 (MySQL 8)

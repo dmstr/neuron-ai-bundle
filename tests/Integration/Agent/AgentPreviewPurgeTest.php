@@ -33,8 +33,8 @@ use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Support\AgentFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\ConversationConnections;
 use Dmstr\NeuronAiBundle\Tests\Support\Port\InMemoryAgentPreviewRetention;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\DriverManager;
 use PHPUnit\Framework\Attributes\Group;
 use Psr\Clock\ClockInterface;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
@@ -117,7 +117,7 @@ final class AgentPreviewPurgeTest extends KernelTestCase
         self::assertFalse($this->exists('neuron_eval_result', $result));
         self::assertFalse($this->exists('neuron_conversation', $conversation));
         self::assertFalse($this->exists('neuron_conversation', $chat));
-        self::assertSame(0, (int) $this->dbal()->fetchOne('SELECT COUNT(*) FROM neuron_message WHERE conversation_id IN (:a, :b)', ['a' => $conversation, 'b' => $chat]));
+        self::assertSame(0, (int) $this->dbal()->fetchOne('SELECT COUNT(*) FROM neuron_message WHERE conversation_id IN (:a, :b)', ['a' => $conversation, 'b' => $chat], ['a' => TestSql::UUID, 'b' => TestSql::UUID]));
 
         // The conversations were removed through the entity manager, audited
         // under the system actor.
@@ -174,9 +174,8 @@ final class AgentPreviewPurgeTest extends KernelTestCase
         $conversation = $this->conversation($preview);
         AgentFixtures::entityManager()->clear();
 
-        $key = TurnLock::keyFor(Uuid::fromString($conversation));
-        $this->second = DriverManager::getConnection($this->dbal()->getParams());
-        self::assertTrue((bool) $this->second->fetchOne('SELECT pg_try_advisory_lock(CAST(:key AS BIGINT))', ['key' => $key]));
+        $this->second = TestSql::separateSession($this->dbal());
+        self::assertTrue(TestSql::tryTurnLock($this->second, Uuid::fromString($conversation)));
 
         $report = $this->purger(7)->run();
 
@@ -184,7 +183,7 @@ final class AgentPreviewPurgeTest extends KernelTestCase
         self::assertTrue($this->exists('neuron_agent_version', $preview));
         self::assertTrue($this->exists('neuron_conversation', $conversation));
 
-        $this->second->fetchOne('SELECT pg_advisory_unlock(CAST(:key AS BIGINT))', ['key' => $key]);
+        self::assertTrue(TestSql::releaseTurnLock($this->second, Uuid::fromString($conversation)));
         $this->second->close();
         $this->second = null;
 
@@ -315,7 +314,7 @@ final class AgentPreviewPurgeTest extends KernelTestCase
 
     private function agentOf(string $suffix): string
     {
-        return (string) $this->dbal()->fetchOne('SELECT id FROM neuron_agent WHERE slug = :slug', ['slug' => AgentFixtures::PREFIX.self::SLUG.$suffix]);
+        return TestSql::uuid($this->dbal()->fetchOne('SELECT id FROM neuron_agent WHERE slug = :slug', ['slug' => AgentFixtures::PREFIX.self::SLUG.$suffix]));
     }
 
     /**
@@ -418,7 +417,7 @@ final class AgentPreviewPurgeTest extends KernelTestCase
 
     private function exists(string $table, string $id): bool
     {
-        return false !== $this->dbal()->fetchOne('SELECT 1 FROM '.$table.' WHERE id = :id', ['id' => $id]);
+        return false !== $this->dbal()->fetchOne('SELECT 1 FROM '.$table.' WHERE id = :id', ['id' => $id], ['id' => TestSql::UUID]);
     }
 
     private function dbal(): Connection
@@ -440,7 +439,7 @@ final class AgentPreviewPurgeTest extends KernelTestCase
         $versions = 'SELECT v.id FROM neuron_agent_version v JOIN neuron_agent a ON a.id = v.agent_id WHERE a.slug LIKE :agents';
 
         $connection->executeStatement('DELETE FROM neuron_eval_run WHERE agent_version_id IN ('.$versions.')', $agents);
-        $connection->executeStatement('DELETE FROM neuron_eval_question WHERE key LIKE :prefix', ['prefix' => self::QUESTION_PREFIX.'%']);
+        $connection->executeStatement('DELETE FROM neuron_eval_question WHERE '.$connection->quoteIdentifier('key').' LIKE :prefix', ['prefix' => self::QUESTION_PREFIX.'%']);
         foreach (self::$conversationIds as $id) {
             $connection->executeStatement('DELETE FROM dmstr_log_entries WHERE object_class = :class AND object_id = :id', ['class' => Conversation::class, 'id' => $id]);
         }
@@ -450,3 +449,5 @@ final class AgentPreviewPurgeTest extends KernelTestCase
         AgentFixtures::cleanUp();
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

@@ -13,6 +13,7 @@ use Dmstr\NeuronAiBundle\Evaluation\RetrievalStatus;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Support\AgentFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\EvalRunTestTrait;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use NeuronAI\Testing\RequestRecord;
 use PHPUnit\Framework\Attributes\Group;
 
@@ -125,13 +126,14 @@ final class EvalRequestDataTest extends ApiTestCase
         self::assertSame(EvalResultStatus::COMPLETED, $valid['status'], (string) $valid['error_message']);
         self::assertNull($valid['error_message']);
         self::assertNotNull($valid['conversation_id']);
-        $conversation = $this->dbal()->fetchAssociative('SELECT variables FROM neuron_conversation WHERE id = :id', ['id' => $valid['conversation_id']]);
+        $conversation = $this->dbal()->fetchAssociative('SELECT variables FROM neuron_conversation WHERE id = :id', ['id' => $valid['conversation_id']], ['id' => TestSql::UUID]);
         self::assertIsArray($conversation);
         // assertEquals: the key order of a JSON column is the database's.
-        self::assertEquals(['vehicle' => 'Typ 4', 'axles' => 2], json_decode((string) $conversation['variables'], true));
+        self::assertEquals(['vehicle' => 'Typ 4', 'axles' => 2], TestSql::json($conversation['variables']));
         self::assertContains(self::TORQUE_ANSWER, $this->dbal()->fetchFirstColumn(
             "SELECT content FROM neuron_message WHERE conversation_id = :id AND role = 'assistant'",
             ['id' => $valid['conversation_id']],
+            ['id' => TestSql::UUID],
         ));
 
         foreach ([
@@ -277,3 +279,5 @@ final class EvalRequestDataTest extends ApiTestCase
         );
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

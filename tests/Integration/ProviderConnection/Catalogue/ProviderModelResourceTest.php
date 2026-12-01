@@ -13,6 +13,7 @@ use Dmstr\NeuronAiBundle\Provider\Model\ModelCapability;
 use Dmstr\NeuronAiBundle\Provider\ProviderModelScanner;
 use Dmstr\NeuronAiBundle\Testing\ProviderConnectionFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\ProviderCatalogueDatabaseTrait;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use Symfony\Component\Lock\LockFactory;
@@ -110,7 +111,8 @@ final class ProviderModelResourceTest extends ApiTestCase
         self::assertSame(['completion', 'tools'], $data['capabilities']);
         self::assertSame(131072, $data['maxContextLength']);
         self::assertSame(8192, $data['defaultContextLength']);
-        self::assertSame(['num_ctx' => 8192, 'stop' => ['<|eot_id|>']], $data['providerData']['parameters']);
+        // A JSON column: MySQL reorders the keys once the row is read back.
+        self::assertSame(TestSql::sortKeys(['num_ctx' => 8192, 'stop' => ['<|eot_id|>']]), TestSql::sortKeys($data['providerData']['parameters']));
         self::assertFalse($data['stale']);
         self::assertArrayNotHasKey('endpointFingerprint', $data);
         self::assertNull($data['lastError'] ?? null);
@@ -359,3 +361,5 @@ final class ProviderModelResourceTest extends ApiTestCase
         return $names;
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

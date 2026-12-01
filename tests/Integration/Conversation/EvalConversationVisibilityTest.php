@@ -11,6 +11,7 @@ use Dmstr\NeuronAiBundle\Entity\Conversation;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestHeaderAuthenticator;
 use Dmstr\NeuronAiBundle\Tests\Support\ConversationConnections;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\Group;
@@ -252,7 +253,7 @@ final class EvalConversationVisibilityTest extends ApiTestCase
             // Ignored: `origin` is not in the write group.
             $id = (string) $response->toArray()['id'];
             self::assertNull($response->toArray()['origin'] ?? null);
-            self::assertNull(self::connection()->fetchOne('SELECT origin FROM neuron_conversation WHERE id = :id', ['id' => $id]));
+            self::assertNull(self::connection()->fetchOne('SELECT origin FROM neuron_conversation WHERE id = :id', ['id' => $id], ['id' => TestSql::UUID]));
 
             return;
         }
@@ -355,3 +356,4 @@ final class EvalConversationVisibilityTest extends ApiTestCase
         return $connection;
     }
 }
+// - revised 2026-12-01 (MySQL 8)

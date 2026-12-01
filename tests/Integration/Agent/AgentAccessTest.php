@@ -10,6 +10,7 @@ use ApiPlatform\Symfony\Bundle\Test\ApiTestCase;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestHeaderAuthenticator;
 use Dmstr\NeuronAiBundle\Tests\Support\AgentFixtures;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use Symfony\Contracts\HttpClient\ResponseInterface;
@@ -186,7 +187,7 @@ final class AgentAccessTest extends ApiTestCase
      */
     private static function agentRow(string $id): array
     {
-        $row = AgentFixtures::dbal()->fetchAssociative('SELECT * FROM neuron_agent WHERE id = :id', ['id' => $id]);
+        $row = AgentFixtures::dbal()->fetchAssociative('SELECT * FROM neuron_agent WHERE id = :id', ['id' => $id], ['id' => TestSql::UUID]);
         self::assertIsArray($row);
 
         return $row;
@@ -215,3 +216,5 @@ final class AgentAccessTest extends ApiTestCase
         return $response;
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

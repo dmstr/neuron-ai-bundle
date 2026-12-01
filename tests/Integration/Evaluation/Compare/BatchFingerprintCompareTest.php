@@ -23,6 +23,7 @@ use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestHeaderAuthenticator;
 use Dmstr\NeuronAiBundle\Tests\Support\AgentFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\ConversationConnections;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Dmstr\SymfonyJobQueue\Entity\Job;
 use Dmstr\SymfonyJobQueue\Service\Job\JobProcessorRegistry;
 use Doctrine\DBAL\Connection;
@@ -81,7 +82,7 @@ final class BatchFingerprintCompareTest extends ApiTestCase
         $version = (string) $this->publishedVersion()->getId();
         $this->question('a-maintenance', 'What is the maintenance interval?');
         $this->question('b-torque', 'Which torque applies to the wheel nuts?');
-        if (0 !== (int) $this->dbal()->fetchOne("SELECT COUNT(*) FROM neuron_eval_question WHERE status = 'active' AND key NOT LIKE :prefix", ['prefix' => self::PREFIX.'%'])) {
+        if (0 !== (int) $this->dbal()->fetchOne("SELECT COUNT(*) FROM neuron_eval_question WHERE status = 'active' AND neuron_eval_question.key NOT LIKE :prefix", ['prefix' => self::PREFIX.'%'])) {
             self::markTestIncomplete('Active questions of another test are left in the database.');
         }
 
@@ -98,8 +99,8 @@ final class BatchFingerprintCompareTest extends ApiTestCase
         self::assertSame($results[self::PREFIX.'b-torque']['question_fingerprint'], $read->toArray()['questionFingerprint']);
 
         // Between the runs: a new expected answer, one question archived, one added.
-        $this->dbal()->executeStatement('UPDATE neuron_eval_question SET expected_answer = :answer WHERE key = :key', ['answer' => '450 Nm, retightened after 50 km.', 'key' => self::PREFIX.'b-torque']);
-        $this->dbal()->executeStatement('UPDATE neuron_eval_question SET status = :archived WHERE key = :key', ['archived' => EvalQuestionStatus::ARCHIVED, 'key' => self::PREFIX.'a-maintenance']);
+        $this->dbal()->executeStatement('UPDATE neuron_eval_question SET expected_answer = :answer WHERE neuron_eval_question.key = :key', ['answer' => '450 Nm, retightened after 50 km.', 'key' => self::PREFIX.'b-torque']);
+        $this->dbal()->executeStatement('UPDATE neuron_eval_question SET status = :archived WHERE neuron_eval_question.key = :key', ['archived' => EvalQuestionStatus::ARCHIVED, 'key' => self::PREFIX.'a-maintenance']);
         $this->question('c-warranty', 'Summarise the warranty conditions.');
 
         $candidate = $this->startAndRun($version);
@@ -199,9 +200,10 @@ final class BatchFingerprintCompareTest extends ApiTestCase
         $rows = $this->dbal()->fetchAllAssociative(
             'SELECT r.id, r.status, r.question_fingerprint, q.key, q.question, q.expected_answer FROM neuron_eval_result r JOIN neuron_eval_question q ON q.id = r.eval_question_id WHERE r.eval_run_id = :run ORDER BY q.key',
             ['run' => $runId],
+            ['run' => TestSql::UUID],
         );
 
-        return array_column($rows, null, 'key');
+        return array_column(array_map(static fn (array $row): array => TestSql::uuidColumns($row, 'id'), $rows), null, 'key');
     }
 
     private function factory(): FakeProviderFactory
@@ -240,19 +242,21 @@ final class BatchFingerprintCompareTest extends ApiTestCase
         $connection = static::getContainer()->get('doctrine.dbal.default_connection');
         $agents = ['agents' => self::AGENT_SLUG.'%'];
 
-        $conversations = $connection->fetchFirstColumn(
+        $conversations = TestSql::uuids($connection->fetchFirstColumn(
             "SELECT c.id FROM neuron_conversation c JOIN neuron_agent_version v ON v.id = c.agent_version JOIN neuron_agent a ON a.id = v.agent_id WHERE c.origin = 'eval' AND a.slug LIKE :agents",
             $agents,
-        );
+        ));
         $connection->executeStatement('DELETE FROM neuron_eval_run WHERE agent_version_id IN (SELECT v.id FROM neuron_agent_version v JOIN neuron_agent a ON a.id = v.agent_id WHERE a.slug LIKE :agents)', $agents);
-        foreach (array_unique(array_map('strval', $conversations)) as $id) {
+        foreach (array_unique($conversations) as $id) {
             $connection->executeStatement('DELETE FROM dmstr_log_entries WHERE object_class = :class AND object_id = :id', ['class' => Conversation::class, 'id' => $id]);
-            $connection->executeStatement('DELETE FROM neuron_conversation WHERE id = :id', ['id' => $id]);
+            $connection->delete('neuron_conversation', ['id' => $id], ['id' => TestSql::UUID]);
         }
-        $connection->executeStatement('DELETE FROM neuron_eval_question WHERE key LIKE :prefix', ['prefix' => self::PREFIX.'%']);
+        $connection->executeStatement('DELETE FROM neuron_eval_question WHERE neuron_eval_question.key LIKE :prefix', ['prefix' => self::PREFIX.'%']);
         $connection->executeStatement('DELETE FROM dmstr_job WHERE type = :type', ['type' => EvalRun::JOB_TYPE_START]);
         static::ensureKernelShutdown();
 
         AgentFixtures::cleanUp();
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

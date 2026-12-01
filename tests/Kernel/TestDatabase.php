@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace Dmstr\NeuronAiBundle\Tests\Kernel;
 
+use Dmstr\NeuronAiBundle\Doctrine\SqlPlatform;
 use Dmstr\NeuronPgvectorStore\PgVectorStore;
 use Doctrine\DBAL\Connection;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
@@ -47,7 +48,7 @@ final class TestDatabase
 {
     /**
      * Tables the tests write. The schema and the migrations metadata stay;
-     * TRUNCATE ... CASCADE takes care of the order.
+     * {@see self::truncate()} takes care of the order.
      */
     public const array TABLES = [
         TestKernel::STORE_TABLE,
@@ -111,6 +112,14 @@ final class TestDatabase
             throw new \RuntimeException('Running the migrations failed: '.$display);
         }
 
+        // See the class comment: the transactions doctrine/migrations opened
+        // for the other bundles' migrations ended with their first DDL
+        // statement, but the connection still counts them.
+        $connection = self::connection($kernel);
+        if (SqlPlatform::isMySql($connection)) {
+            $connection->close();
+        }
+
         return $display;
     }
 
@@ -130,9 +139,8 @@ final class TestDatabase
     }
 
     /**
-     * Deletes every row of {@see self::TABLES} in one statement (TRUNCATE
-     * ... CASCADE also empties the reference rows of other bundles that
-     * point at them). Tables that do not exist, like the store table
+     * Deletes every row of {@see self::TABLES} and of the tables that
+     * reference them. Tables that do not exist, like the store table
      * without the knowledge base, are skipped.
      */
     public static function purge(Connection $connection): void
@@ -141,8 +149,17 @@ final class TestDatabase
     }
 
     /**
-     * Empties the given tables (and, through CASCADE, the rows that
-     * reference them); missing tables are skipped.
+     * Empties the given tables and the tables whose rows reference them,
+     * directly or through other tables (PostgreSQL: one `TRUNCATE ...
+     * CASCADE`); missing tables are skipped.
+     *
+     * MySQL has no `TRUNCATE ... CASCADE`, and its `TRUNCATE` commits
+     * implicitly and resets the auto-increment counters, unlike
+     * PostgreSQL's. There the tables and every table that references them
+     * (found through the foreign keys of the schema) are emptied with
+     * `DELETE` while the session ignores foreign keys: transactional, the
+     * counters keep running as on PostgreSQL, and the order does not matter
+     * (the agent and its versions reference each other).
      */
     public static function truncate(Connection $connection, string ...$tables): void
     {
@@ -155,7 +172,54 @@ final class TestDatabase
             return;
         }
 
-        $connection->executeStatement('TRUNCATE TABLE '.implode(', ', array_map($connection->quoteIdentifier(...), $existing)).' CASCADE');
+        if (!SqlPlatform::isMySql($connection)) {
+            $connection->executeStatement('TRUNCATE TABLE '.implode(', ', array_map($connection->quoteIdentifier(...), $existing)).' CASCADE');
+
+            return;
+        }
+
+        $connection->executeStatement('SET FOREIGN_KEY_CHECKS = 0');
+        try {
+            foreach (self::withReferencingTables($connection, $existing) as $table) {
+                $connection->executeStatement('DELETE FROM '.$connection->quoteIdentifier($table));
+            }
+        } finally {
+            $connection->executeStatement('SET FOREIGN_KEY_CHECKS = 1');
+        }
+    }
+
+    /**
+     * $tables and every table with a foreign key to one of them, directly
+     * or through other tables of the result.
+     *
+     * @param list<string> $tables
+     *
+     * @return list<string>
+     */
+    private static function withReferencingTables(Connection $connection, array $tables): array
+    {
+        $schemaManager = $connection->createSchemaManager();
+        $referencing = [];
+        foreach ($schemaManager->listTableNames() as $table) {
+            foreach ($schemaManager->listTableForeignKeys($table) as $foreignKey) {
+                $referencing[strtolower($foreignKey->getForeignTableName())][] = $table;
+            }
+        }
+
+        $result = [];
+        $pending = $tables;
+        while ([] !== $pending) {
+            $table = array_shift($pending);
+            if (isset($result[strtolower($table)])) {
+                continue;
+            }
+            $result[strtolower($table)] = $table;
+            foreach ($referencing[strtolower($table)] ?? [] as $child) {
+                $pending[] = $child;
+            }
+        }
+
+        return array_values($result);
     }
 
     public static function connection(KernelInterface $kernel): Connection
@@ -170,3 +234,4 @@ final class TestDatabase
 }
 
 // - revised 2026-12-01 (store table only with the knowledge base)
+// - revised 2026-12-01 (MySQL: purge by DELETE over the referencing tables, connection reset after migrating)

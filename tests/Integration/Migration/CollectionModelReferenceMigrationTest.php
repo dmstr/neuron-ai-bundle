@@ -33,8 +33,14 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
  * Everything runs in a transaction that tearDown() rolls back (PostgreSQL
  * DDL included), so the statements, which touch every row of the table,
  * leave the test database as it was.
+ *
+ * Group `postgresql`: on MySQL the migration only adds the columns through
+ * the schema API, without a backfill (no collection there predates it), and
+ * its DDL commits implicitly, so the transaction of the test could not undo
+ * it, so a run on MySQL excludes the test.
  */
 #[Group('database')]
+#[Group('postgresql')]
 final class CollectionModelReferenceMigrationTest extends KernelTestCase
 {
     use MigrationRunnerTrait;
@@ -226,3 +232,5 @@ final class CollectionModelReferenceMigrationTest extends KernelTestCase
         return ['id' => (string) $row['id'], 'available' => (bool) $row['available'], 'endpoint_fingerprint' => (string) $row['endpoint_fingerprint']];
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)
