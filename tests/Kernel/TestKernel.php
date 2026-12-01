@@ -148,6 +148,10 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
  * - {@see self::ENV_NO_VOTER}: no permission voter, so every permission
  *   check of the bundle is denied (no voter grants it); the conversation
  *   voter of the bundle still decides the `*_own` attributes.
+ * - {@see self::ENV_NO_KNOWLEDGE_BASE}: everything of the first variant, but
+ *   the bundle builds the container as without dmstr/neuron-pgvector-store
+ *   ({@see NoKnowledgeBaseNeuronAiBundle}) and the host provides no
+ *   {@see ReindexSourceInterface} alias.
  *
  * Cache and logs live under the system temp directory, one directory per
  * variant, so a test run leaves no files in the repository.
@@ -158,6 +162,7 @@ final class TestKernel extends Kernel implements CompilerPassInterface
 
     public const string ENV_WITH_VOTER = 'test';
     public const string ENV_NO_VOTER = 'test_no_voter';
+    public const string ENV_NO_KNOWLEDGE_BASE = 'test_no_knowledge_base';
 
     public const string API_PREFIX = '/api';
     public const string STORE_TABLE = 'embedding';
@@ -181,7 +186,7 @@ final class TestKernel extends Kernel implements CompilerPassInterface
         yield new ApiConfigurationBundle();
         yield new SymfonyJobQueueBundle();
         yield new DoctrineAuditLogBundle();
-        yield new DmstrNeuronAiBundle();
+        yield self::ENV_NO_KNOWLEDGE_BASE === $this->environment ? new NoKnowledgeBaseNeuronAiBundle() : new DmstrNeuronAiBundle();
     }
 
     public function getProjectDir(): string
@@ -478,7 +483,11 @@ final class TestKernel extends Kernel implements CompilerPassInterface
             AgentPreviewRetentionInterface::class => InMemoryAgentPreviewRetention::class,
             EvaluationSettingsInterface::class => InMemoryEvaluationSettings::class,
         ];
-        foreach ($ports as $port => $implementation) {
+        if (self::ENV_NO_KNOWLEDGE_BASE === $this->environment) {
+            // Without the knowledge base the bundle needs no reindex source.
+            unset($ports[ReindexSourceInterface::class]);
+        }
+                foreach ($ports as $port => $implementation) {
             $services->set($implementation);
             $services->alias($port, $implementation)->public();
         }
@@ -544,3 +553,5 @@ final class TestKernel extends Kernel implements CompilerPassInterface
         ];
     }
 }
+
+// - revised 2026-12-01 (variant without the knowledge base)

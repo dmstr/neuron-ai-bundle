@@ -42,6 +42,7 @@ use Dmstr\NeuronAiBundle\Evaluation\RunAggregates;
 use Dmstr\NeuronAiBundle\Evaluation\RunComparer;
 use Dmstr\NeuronAiBundle\JobProcessor\EvalResultEvaluateJobProcessor;
 use Dmstr\NeuronAiBundle\JobProcessor\EvalRunJobProcessor;
+use Dmstr\NeuronAiBundle\Knowledge\KnowledgeBaseAvailability;
 use Dmstr\NeuronAiBundle\State\EvalResultEvaluateProcessor;
 use Dmstr\NeuronAiBundle\State\EvalResultRateProcessor;
 use Dmstr\NeuronAiBundle\State\EvalRunCancelProcessor;
@@ -78,6 +79,9 @@ return static function (ContainerConfigurator $container): void {
             service('security.token_storage'),
             service(AgentReferenceResolver::class),
             service(AgentPreviewFactory::class),
+            // Retrieval runs and versions with collections are refused
+            // without the knowledge base.
+            service(KnowledgeBaseAvailability::class),
         ])
         ->tag('api_platform.state_processor');
 
@@ -215,3 +219,4 @@ return static function (ContainerConfigurator $container): void {
 
 // - revised 2026-10-13
 // - revised 2026-11-27 (AgentRunner)
+// - revised 2026-12-01 (knowledge base optional)

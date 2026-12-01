@@ -17,6 +17,7 @@ use ApiPlatform\Validator\Exception\ValidationException;
 use Dmstr\NeuronAiBundle\Conversation\ConversationStatus;
 use Dmstr\NeuronAiBundle\Conversation\ProviderSelection;
 use Dmstr\NeuronAiBundle\Entity\Conversation;
+use Dmstr\NeuronAiBundle\Knowledge\KnowledgeBaseUnavailableException;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
@@ -68,6 +69,10 @@ use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
  *    `misconfigured (agent)`, logged at error) before anything is resolved
  *    or stored; the turn drops MCP tools of anonymous conversations as a
  *    second line ({@see \Dmstr\NeuronAiBundle\Conversation\TurnPersistence::offersMcpTools()});
+ *    likewise, without the knowledge base a release that names collections,
+ *    or whose agent's current version has collections, answers 422
+ *    (`misconfigured (collections)` or `misconfigured (agent)` with the
+ *    message of {@see KnowledgeBaseUnavailableException}, logged at error);
  * 7. the conversation is stored with `anonymous` true, owner `anon:<id>`,
  *    the SHA-256 hash of the token and the address hash, under the system
  *    actor `anon:<id>`, so the audit `create` entry names the conversation
@@ -175,6 +180,8 @@ final class AnonymousConversationCreator
 
         try {
             $collections = $this->references->collectionIds($policy->collections);
+        } catch (KnowledgeBaseUnavailableException $e) {
+            throw $this->knowledgeBaseMissing('collections', $e);
         } catch (HttpException $e) {
             throw $this->invalidRelease('collections', $e);
         }
@@ -219,9 +226,27 @@ final class AnonymousConversationCreator
 
         try {
             $this->pinner->pin($conversation, $version);
+        } catch (KnowledgeBaseUnavailableException $e) {
+            throw $this->knowledgeBaseMissing('agent', $e);
         } catch (HttpException $e) {
             throw $this->invalidRelease('agent', $e);
         }
+    }
+
+    /**
+     * A release that names knowledge collections (directly or through the
+     * agent's version) while the knowledge base is not installed: refused
+     * with 422 like {@see self::mcpToolsReleased()}, because the release
+     * itself cannot work, instead of a conversation without retrieval.
+     */
+    private function knowledgeBaseMissing(string $setting, KnowledgeBaseUnavailableException $previous): UnprocessableEntityHttpException
+    {
+        $this->logger->error('The release of anonymous conversations is invalid ({setting}): {message}', [
+            'setting' => $setting,
+            'message' => $previous->getMessage(),
+        ]);
+
+        return new UnprocessableEntityHttpException(\sprintf('Anonymous conversations are misconfigured (%s): %s', $setting, $previous->getMessage()), $previous);
     }
 
     /**
@@ -253,3 +278,4 @@ final class AnonymousConversationCreator
 
 // - revised 2026-10-09
 // - revised 2026-10-09
+// - revised 2026-12-01 (422 for collections without the knowledge base)

@@ -21,6 +21,8 @@ use Dmstr\NeuronAiBundle\Entity\Collection;
 use Dmstr\NeuronAiBundle\Entity\Conversation;
 use Dmstr\NeuronAiBundle\Entity\Refs\McpTool;
 use Dmstr\NeuronAiBundle\Entity\Refs\ProviderModel;
+use Dmstr\NeuronAiBundle\Knowledge\KnowledgeBaseAvailability;
+use Dmstr\NeuronAiBundle\Knowledge\KnowledgeBaseUnavailableException;
 use Dmstr\NeuronAiBundle\Mcp\McpConnectionResolver;
 use Dmstr\NeuronAiBundle\Mcp\McpToolFactory;
 use Dmstr\NeuronAiBundle\Provider\Connection\ProviderConnectionReferenceException;
@@ -76,6 +78,10 @@ use Symfony\Component\Uid\Uuid;
  *    `dmstr_neuron_ai.store.top_k`; `hybrid` and `hybridWeight` of the
  *    version, vector-only without them), also available alone as
  *    {@see self::retrievalScope()};
+ *  - without the knowledge base ({@see KnowledgeBaseAvailability}) a
+ *    version with collections is refused with
+ *    {@see KnowledgeBaseUnavailableException} (422), so no turn of it runs
+ *    without retrieval;
  *  - collections must still exist, every `mcpTools` entry must resolve to
  *    an active connection with a buildable catalogue row
  *    ({@see McpToolFactory::forToolsStrict()}): the turn never runs with
@@ -141,6 +147,7 @@ final class VersionTurnMapper
         private readonly string $contextInstruction = ContextInstructions::DEFAULT_INSTRUCTION,
         private readonly ?ArtifactToolkitFactory $artifactToolkits = null,
         private readonly ?ArtifactAccessResolver $artifactAccessResolver = null,
+        private readonly ?KnowledgeBaseAvailability $knowledgeBase = null,
     ) {
     }
 
@@ -198,6 +205,7 @@ final class VersionTurnMapper
      * @param ArtifactAccess|null     $artifacts    the turn's artifact access ({@see artifactAccessFor()}); null: no artifact tools
      *
      * @throws StaleReferenceException          for a reference of the version that no longer resolves
+     * @throws KnowledgeBaseUnavailableException for a version with collections without the knowledge base (422)
      * @throws UnprocessableEntityHttpException for an unsupported language or invalid variables, and for an MCP tool
      *                                          named like an artifact tool of the turn
      * @throws \LogicException                  for an artifact access without a toolkit factory
@@ -205,6 +213,9 @@ final class VersionTurnMapper
     public function map(AgentVersion $version, array $variables = [], ?string $language = null, ?int $maxToolCalls = null, bool $withMcpTools = true, ?ArtifactAccess $artifacts = null): TurnConfiguration
     {
         $configuration = AgentConfiguration::fromArray($version->getConfiguration());
+        // First: without the knowledge base no turn of a version with
+        // collections runs, whatever else it references.
+        $this->knowledgeBase?->assertCollectionsAllowed($configuration->collections);
         $agent = $version->getAgent();
 
         $language ??= $configuration->defaultLanguage;
@@ -455,3 +466,4 @@ final class VersionTurnMapper
 // - revised 2026-10-09
 // - revised 2026-10-14
 // - revised 2026-10-16
+// - revised 2026-12-01 (versions with collections refused without the knowledge base)

@@ -32,6 +32,7 @@ use Dmstr\NeuronAiBundle\Chat\AgentChat;
 use Dmstr\NeuronAiBundle\Chat\AgentRunner;
 use Dmstr\NeuronAiBundle\Chat\ChatService;
 use Dmstr\NeuronAiBundle\Conversation\ConversationReferences;
+use Dmstr\NeuronAiBundle\Knowledge\KnowledgeBaseAvailability;
 use Dmstr\NeuronAiBundle\Mcp\McpConnectionResolver;
 use Dmstr\NeuronAiBundle\Mcp\McpToolFactory;
 use Dmstr\NeuronAiBundle\Provider\Connection\ProviderConnectionResolver;
@@ -97,8 +98,10 @@ return static function (ContainerConfigurator $container): void {
     $services->set(AgentReferenceResolver::class)
         ->args([service('doctrine.orm.entity_manager')]);
 
-    // #[ValidAgentCandidate] on Agent::$candidate (structure only, POST and PATCH).
+    // #[ValidAgentCandidate] on Agent::$candidate (structure only, POST and
+    // PATCH; collections without the knowledge base).
     $services->set(ValidAgentCandidateValidator::class)
+        ->args([service(KnowledgeBaseAvailability::class)])
         ->tag('validator.constraint_validator');
 
     // POST /agents/{id}/publish (agent_publish).
@@ -145,6 +148,8 @@ return static function (ContainerConfigurator $container): void {
             // services are defined in DmstrNeuronAiBundle::registerArtifactServices().
             service(ArtifactToolkitFactory::class),
             service(ArtifactAccessResolver::class),
+            // Versions with collections are refused without the knowledge base.
+            service(KnowledgeBaseAvailability::class),
         ]);
 
     // One stateless turn on an agent version without request, token or
@@ -199,3 +204,4 @@ return static function (ContainerConfigurator $container): void {
 // - revised 2026-11-19
 // - revised 2026-11-20
 // - revised 2026-11-27 (AgentRunner)
+// - revised 2026-12-01 (knowledge base optional)

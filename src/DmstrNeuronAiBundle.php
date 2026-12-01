@@ -22,7 +22,11 @@ use Dmstr\McpEndpoint\McpEndpointBundle;
 use Dmstr\McpEndpoint\Policy\McpEndpointPolicyInterface;
 use Dmstr\McpEndpoint\Scope\ScopePruner;
 use Dmstr\NeuronAiBundle\Command\EmbeddingIndexSyncCommand;
+use Dmstr\NeuronAiBundle\Conversation\ContextExpander;
+use Dmstr\NeuronAiBundle\Conversation\ContextInstructions;
 use Dmstr\NeuronAiBundle\Conversation\ContextRetriever;
+use Dmstr\NeuronAiBundle\Conversation\ContextSourceInterface;
+use Dmstr\NeuronAiBundle\Conversation\NoKnowledgeBaseContextSource;
 use Dmstr\NeuronAiBundle\Command\McpConnectionSeedCommand;
 use Dmstr\NeuronAiBundle\Command\McpToolsScanCommand;
 use Dmstr\NeuronAiBundle\Command\McpToolsSyncCommand;
@@ -51,6 +55,9 @@ use Dmstr\NeuronAiBundle\JobProcessor\McpToolScanJobProcessor;
 use Dmstr\NeuronAiBundle\JobProcessor\ProviderModelScanJobProcessor;
 use Dmstr\NeuronAiBundle\Knowledge\CollectionContentPurgerInterface;
 use Dmstr\NeuronAiBundle\Knowledge\CollectionLockGuard;
+use Dmstr\NeuronAiBundle\Knowledge\KnowledgeBaseAvailability;
+use Dmstr\NeuronAiBundle\Knowledge\KnowledgeBasePlatformCheck;
+use Dmstr\NeuronAiBundle\Knowledge\NoKnowledgeBaseResourceNameCollectionFactory;
 use Dmstr\NeuronAiBundle\Mcp\McpConnectionResolver;
 use Dmstr\NeuronAiBundle\Mcp\McpExtension;
 use Dmstr\NeuronAiBundle\Mcp\McpToolFactory;
@@ -127,6 +134,9 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_it
 
 class DmstrNeuronAiBundle extends AbstractBundle
 {
+    /** Service id of the boot check of an installed knowledge base. */
+    public const string PLATFORM_CHECK = 'dmstr_neuron_ai.knowledge_base.platform_check';
+
     public function configure(DefinitionConfigurator $definition): void
     {
         // @phpstan-ignore-next-line
@@ -211,7 +221,7 @@ class DmstrNeuronAiBundle extends AbstractBundle
                     // without an agent and agent versions without a text of
                     // their own (`contextInstructions`). Versions stored
                     // without these keys keep the legacy text.
-                    ->scalarNode('context_instruction')->defaultValue(ContextRetriever::DEFAULT_INSTRUCTION)->cannotBeEmpty()
+                    ->scalarNode('context_instruction')->defaultValue(ContextInstructions::DEFAULT_INSTRUCTION)->cannotBeEmpty()
                         ->info('Instruction in front of the retrieved context; agent versions may override it per language.')
                     ->end()
                     // Earlier user messages searched together with the
@@ -335,7 +345,9 @@ class DmstrNeuronAiBundle extends AbstractBundle
 
         // Anonymous/ holds the error resource of the turn gate
         // (ConversationLimitException); only a class in a mapping path is a
-        // resource class whose `code` reaches the problem document.
+        // resource class whose `code` reaches the problem document. Entity/
+        // includes the Collection resource; without the knowledge base it is
+        // dropped from the resource names (loadExtension()).
         $builder->prependExtensionConfig('api_platform', [
             'mapping' => [
                 'paths' => [__DIR__.'/Entity', __DIR__.'/Anonymous'],
@@ -343,9 +355,9 @@ class DmstrNeuronAiBundle extends AbstractBundle
         ]);
 
         // The knowledge MCP tools (Mcp/Server/Resource/Knowledge) exist only
-        // with dmstr/mcp-endpoint-bundle: they read their scope from its
-        // endpoint context and declare its scope key.
-        if (self::mcpEndpointBundleLoaded($builder)) {
+        // with the knowledge base and dmstr/mcp-endpoint-bundle: they read
+        // their scope from its endpoint context and declare its scope key.
+        if ($this->knowledgeBaseInstalled() && self::mcpEndpointBundleLoaded($builder)) {
             $builder->prependExtensionConfig('api_platform', [
                 'mapping' => [
                     'paths' => [__DIR__.'/Mcp/Server/Resource'],
@@ -435,200 +447,21 @@ class DmstrNeuronAiBundle extends AbstractBundle
         $services->set(EmbeddingModelRegistry::class)
             ->args([$config['embeddings']['models']]);
 
-        // Embeddings provider per model, wrapped with the model's task
-        // prefixes. ProviderFactory is defined in config/services/turn.php.
-        // Goes through the ProviderFactory service id, so an app
-        // replacement (e.g. the testing fake under when@test) is used.
-        $services->set(EmbeddingsProviderLocator::class)
-            ->args([
-                service(ProviderFactory::class),
-                service(EmbeddingModelRegistry::class),
-            ]);
+        // --- Knowledge base ---------------------------------------------------
+        // Collections, embeddings, vector store, retrieval, reindex, lock and
+        // the Collection API exist only with dmstr/neuron-pgvector-store
+        // installed (knowledgeBaseInstalled()). Without it the turn runtime
+        // runs on NoKnowledgeBaseContextSource and every entry that names
+        // collections answers 422 (KnowledgeBaseAvailability).
+        $knowledgeBase = $this->knowledgeBaseInstalled();
+        $services->set(KnowledgeBaseAvailability::class)
+            ->args([$knowledgeBase]);
 
-        // The embedding model of a collection: a catalogue entry usable for
-        // embeddings whose name is registered (the label).
-        $services->set(EmbeddingModelResolver::class)
-            ->args([
-                service(ProviderModelResolver::class),
-                service(EmbeddingModelRegistry::class),
-            ]);
-
-        // Model, dimension and change rules of collections.
-        $services->set(ValidEmbeddingModelValidator::class)
-            ->args([
-                service(EmbeddingModelRegistry::class),
-                service('doctrine.orm.entity_manager'),
-                service(EmbeddingModelResolver::class),
-            ])
-            ->tag('validator.constraint_validator');
-
-        $services->set('dmstr_neuron_ai.pdo', \PDO::class)
-            ->factory([service('doctrine.dbal.default_connection'), 'getNativeConnection']);
-
-        $services->set(PgVectorStore::class)
-            ->args([
-                service('dmstr_neuron_ai.pdo'),
-                $config['store']['table'],
-                $config['store']['top_k'],
-            ])
-            // neuron-ai 4.x: the filterable metadata keys of the embeddings
-            ->arg('$schema', inline_service(DocumentSchema::class)->factory([EmbeddingDocumentSchema::class, 'schema']));
-
-        // Keeps the ORM schema tool away from the migration-owned store
-        // table, even when an app maps it onto a read-only entity.
-        $services->set(ExcludeStoreTableListener::class)
-            ->args([$config['store']['table']])
-            ->tag('doctrine.event_listener', ['event' => 'postGenerateSchema']);
-
-        // Per-model partial vector indexes of the store table.
-        $services->set(EmbeddingIndexManager::class)
-            ->args([
-                service(PgVectorStore::class),
-                service(EmbeddingModelRegistry::class),
-            ]);
-
-        // Resolves the embedding model reference (entry, connection, label)
-        // and fills the dimension of new collections (no default model) and
-        // creates the vector index of their label.
-        $services->set(CollectionEmbeddingListener::class)
-            ->args([
-                service(EmbeddingModelRegistry::class),
-                service(EmbeddingIndexManager::class),
-                service(EmbeddingModelResolver::class),
-            ])
-            ->tag('doctrine.orm.entity_listener', ['entity' => Collection::class, 'event' => 'prePersist'])
-            ->tag('doctrine.orm.entity_listener', ['entity' => Collection::class, 'event' => 'postPersist']);
-
-        // Similarity search across collections with different models.
-        $services->set(CollectionRetriever::class)
-            ->args([
-                service(EmbeddingsProviderLocator::class),
-                service(EmbeddingModelRegistry::class),
-                service(PgVectorStore::class),
-                service('doctrine.orm.entity_manager'),
-            ]);
-
-        // Creates the missing vector indexes of all models in use (current
-        // and pending models of all collections); never drops anything.
-        // The index manager is passed as a closure: its store connects to
-        // the database on creation, and `--help` must work without one.
-        $services->set(EmbeddingIndexSyncCommand::class)
-            ->args([
-                service_closure(EmbeddingIndexManager::class),
-                service(EmbeddingModelRegistry::class),
-                service('doctrine.orm.entity_manager'),
-            ])
-            ->tag('console.command');
-
-        // --- Knowledge search: collection references and search composition
-        // One resolver of collection references (UUID or name, unknown →
-        // 422) for the search, the stateless chat, the app's document upload
-        // and the `collections` scope of MCP endpoints.
-        $services->set(CollectionReferenceResolver::class)
-            ->args([service('doctrine.orm.entity_manager')]);
-
-        // Resolution plus CollectionRetriever plus ContextChunk assembly,
-        // shared by POST /api/search and the MCP tool rag_search
-        // (registerMcpServerServices()).
-        $services->set(KnowledgeSearch::class)
-            ->args([
-                service(CollectionRetriever::class),
-                service(CollectionReferenceResolver::class),
-            ]);
-
-        // --- Reindex: moving a collection to another embedding model -------
-        // The documents come from the application: it aliases
-        // ReindexSourceInterface to its implementation (the bundle cannot
-        // know where documents live). Without that alias the container
-        // fails to compile as soon as the reindexer is used.
-        $services->set(CollectionReindexer::class)
-            ->args([
-                service(ReindexSourceInterface::class),
-                service(EmbeddingsProviderLocator::class),
-                service(EmbeddingModelRegistry::class),
-                service(PgVectorStore::class),
-                service(EmbeddingIndexManager::class),
-                service('doctrine.orm.entity_manager'),
-                service('logger')->nullOnInvalid(),
-                service(CollectionLockGuard::class),
-            ]);
-
-        // POST /admin/collections/{id}/reindex and .../reindex/cancel; the
-        // reindex body is validated against Entity/Collection/reindex.input.json.
-        $services->set(CollectionReindexProcessor::class)
-            ->args([
-                service(InputSchemaResolverInterface::class),
-                service(CollectionReindexer::class),
-                service(JobQueueService::class),
-                service('doctrine.orm.entity_manager'),
-                service(ProviderModelResolver::class),
-            ])
-            ->tag('api_platform.state_processor');
-
-        // The model picker of the reindex form on top of reindex.input.json;
-        // ahead of the plain file resolver in the chain.
-        $services->set('dmstr_neuron_ai.input_schema_resolver.collection_reindex', PickerSchemaResolver::class)
-            ->args([
-                service('dmstr_neuron_ai.input_schema_resolver'),
-                Collection::OPERATION_REINDEX,
-                'model',
-                ProviderModel::EMBEDDING_MODEL_PICKER,
-            ])
-            ->tag('dmstr_openapi_json_schema.input_resolver', ['priority' => 20]);
-
-        $services->set(CollectionReindexCancelProcessor::class)
-            ->args([service(CollectionReindexer::class)])
-            ->tag('api_platform.state_processor');
-
-        // --- Collection lock ------------------------------------------------
-        // The lock check of every write path of a collection's content; it
-        // reads the stored lock state (workers hold stale entities). The
-        // service id is the class, so the app autowires it.
-        $services->set(CollectionLockGuard::class)
-            ->args([service('doctrine.dbal.default_connection')]);
-
-        // 423 for PUT, PATCH and DELETE of a locked collection and every
-        // other EntityManager path; changes of the lock fields pass.
-        $services->set(CollectionLockListener::class)
-            ->args([service(CollectionLockGuard::class)])
-            ->tag('doctrine.orm.entity_listener', ['entity' => Collection::class, 'event' => 'preUpdate'])
-            ->tag('doctrine.orm.entity_listener', ['entity' => Collection::class, 'event' => 'preRemove']);
-
-        // POST /admin/collections/{id}/lock and .../unlock.
-        $services->set(CollectionLockProcessor::class)
-            ->args([
-                service('doctrine.orm.entity_manager'),
-                service('security.token_storage'),
-            ])
-            ->tag('api_platform.state_processor');
-
-        $services->set(CollectionUnlockProcessor::class)
-            ->args([service('doctrine.orm.entity_manager')])
-            ->tag('api_platform.state_processor');
-
-        // DELETE /admin/collections/{id}: 423 when locked, 409 while a
-        // reindex is pending, then the content purge of the application
-        // (it aliases CollectionContentPurgerInterface; without the alias
-        // only empty collections are deleted), the scope pruning of the MCP
-        // endpoints (only with dmstr/mcp-endpoint-bundle) and the removal in
-        // one transaction; stored files after the commit.
-        $services->set(CollectionDeleteProcessor::class)
-            ->args([
-                service('doctrine.orm.entity_manager'),
-                service(CollectionLockGuard::class),
-                $config['store']['table'],
-                service(CollectionContentPurgerInterface::class)->nullOnInvalid(),
-                self::mcpEndpointBundleLoaded($builder) ? service(ScopePruner::class) : null,
-                service('logger')->nullOnInvalid(),
-            ])
-            ->tag('api_platform.state_processor');
-
-        $services->set(CollectionReindexJobProcessor::class)
-            ->args([
-                service(CollectionReindexer::class),
-                service('doctrine.orm.entity_manager'),
-            ])
-            ->tag('dmstr.job_queue.processor');
+        if ($knowledgeBase) {
+            $this->registerKnowledgeBaseServices($container, $builder, $config);
+        } else {
+            $this->registerNoKnowledgeBaseServices($container);
+        }
 
         // --- MCP servers as the `mcp` connection type ----------------------
         // Transport seam: health, catalogue and chat obtain MCP transports
@@ -757,9 +590,307 @@ class DmstrNeuronAiBundle extends AbstractBundle
         $this->registerDocumentServices($container);
         $this->registerArtifactServices($container);
 
-        if (self::mcpEndpointBundleLoaded($builder)) {
+        if ($knowledgeBase && self::mcpEndpointBundleLoaded($builder)) {
             $this->registerMcpServerServices($container, $config['store']['table']);
         }
+    }
+
+    /**
+     * Runs the database platform check of an installed knowledge base
+     * ({@see KnowledgeBasePlatformCheck}): the kernel does not boot with
+     * dmstr/neuron-pgvector-store installed on a database other than
+     * PostgreSQL. Without the knowledge base the check is not registered.
+     */
+    public function boot(): void
+    {
+        if (null === $this->container || !$this->container->has(self::PLATFORM_CHECK)) {
+            return;
+        }
+
+        $check = $this->container->get(self::PLATFORM_CHECK);
+        if ($check instanceof KnowledgeBasePlatformCheck) {
+            $check->assertSupported();
+        }
+    }
+
+    /**
+     * Whether the knowledge base is installed: the one decision of the
+     * bundle about it, read when the container is built. True when the
+     * vector store package dmstr/neuron-pgvector-store (a `suggest`) is
+     * installed; everything of the knowledge base (store, embeddings,
+     * reindex, retrieval, collection lock and listeners, the Collection
+     * API, the knowledge MCP tools) is registered only then.
+     *
+     * Not a configuration option: a test kernel overrides it in a subclass
+     * of the bundle to build the container as without the package.
+     */
+    protected function knowledgeBaseInstalled(): bool
+    {
+        return class_exists(PgVectorStore::class);
+    }
+
+    /**
+     * The knowledge base, registered only with dmstr/neuron-pgvector-store
+     * installed: embeddings (provider locator, model resolver and
+     * validator, vector indexes), the pgvector store on the default
+     * connection with the ORM schema exclusion of its table, retrieval and
+     * knowledge search, reindex, the collection lock and the processors and
+     * listeners of the Collection API, the context source of the turn
+     * runtime ({@see ContextRetriever}) and the boot check of the database
+     * platform ({@see KnowledgeBasePlatformCheck}, run by {@see boot()}).
+     *
+     * @param array<string, mixed> $config
+     */
+    private function registerKnowledgeBaseServices(ContainerConfigurator $container, ContainerBuilder $builder, array $config): void
+    {
+        $services = $container->services();
+
+        // PostgreSQL only; checked on every kernel boot (boot()), without
+        // connecting. Public, so boot() reads it from the compiled container.
+        $services->set(self::PLATFORM_CHECK, KnowledgeBasePlatformCheck::class)
+            ->args([service('doctrine.dbal.default_connection')])
+            ->public();
+
+        // Embeddings provider per model, wrapped with the model's task
+        // prefixes. ProviderFactory is defined in config/services/turn.php.
+        // Goes through the ProviderFactory service id, so an app
+        // replacement (e.g. the testing fake under when@test) is used.
+        $services->set(EmbeddingsProviderLocator::class)
+            ->args([
+                service(ProviderFactory::class),
+                service(EmbeddingModelRegistry::class),
+            ]);
+
+        // The embedding model of a collection: a catalogue entry usable for
+        // embeddings whose name is registered (the label).
+        $services->set(EmbeddingModelResolver::class)
+            ->args([
+                service(ProviderModelResolver::class),
+                service(EmbeddingModelRegistry::class),
+            ]);
+
+        // Model, dimension and change rules of collections.
+        $services->set(ValidEmbeddingModelValidator::class)
+            ->args([
+                service(EmbeddingModelRegistry::class),
+                service('doctrine.orm.entity_manager'),
+                service(EmbeddingModelResolver::class),
+            ])
+            ->tag('validator.constraint_validator');
+
+        $services->set('dmstr_neuron_ai.pdo', \PDO::class)
+            ->factory([service('doctrine.dbal.default_connection'), 'getNativeConnection']);
+
+        $services->set(PgVectorStore::class)
+            ->args([
+                service('dmstr_neuron_ai.pdo'),
+                $config['store']['table'],
+                $config['store']['top_k'],
+            ])
+            // neuron-ai 4.x: the filterable metadata keys of the embeddings
+            ->arg('$schema', inline_service(DocumentSchema::class)->factory([EmbeddingDocumentSchema::class, 'schema']));
+
+        // Keeps the ORM schema tool away from the migration-owned store
+        // table, even when an app maps it onto a read-only entity.
+        $services->set(ExcludeStoreTableListener::class)
+            ->args([$config['store']['table']])
+            ->tag('doctrine.event_listener', ['event' => 'postGenerateSchema']);
+
+        // Per-model partial vector indexes of the store table.
+        $services->set(EmbeddingIndexManager::class)
+            ->args([
+                service(PgVectorStore::class),
+                service(EmbeddingModelRegistry::class),
+            ]);
+
+        // Resolves the embedding model reference (entry, connection, label)
+        // and fills the dimension of new collections (no default model) and
+        // creates the vector index of their label.
+        $services->set(CollectionEmbeddingListener::class)
+            ->args([
+                service(EmbeddingModelRegistry::class),
+                service(EmbeddingIndexManager::class),
+                service(EmbeddingModelResolver::class),
+            ])
+            ->tag('doctrine.orm.entity_listener', ['entity' => Collection::class, 'event' => 'prePersist'])
+            ->tag('doctrine.orm.entity_listener', ['entity' => Collection::class, 'event' => 'postPersist']);
+
+        // Similarity search across collections with different models.
+        $services->set(CollectionRetriever::class)
+            ->args([
+                service(EmbeddingsProviderLocator::class),
+                service(EmbeddingModelRegistry::class),
+                service(PgVectorStore::class),
+                service('doctrine.orm.entity_manager'),
+            ]);
+
+        // Creates the missing vector indexes of all models in use (current
+        // and pending models of all collections); never drops anything.
+        // The index manager is passed as a closure: its store connects to
+        // the database on creation, and `--help` must work without one.
+        $services->set(EmbeddingIndexSyncCommand::class)
+            ->args([
+                service_closure(EmbeddingIndexManager::class),
+                service(EmbeddingModelRegistry::class),
+                service('doctrine.orm.entity_manager'),
+            ])
+            ->tag('console.command');
+
+        // --- Knowledge search: collection references and search composition
+        // One resolver of collection references (UUID or name, unknown →
+        // 422) for the search, the stateless chat, the app's document upload
+        // and the `collections` scope of MCP endpoints.
+        $services->set(CollectionReferenceResolver::class)
+            ->args([service('doctrine.orm.entity_manager')]);
+
+        // Resolution plus CollectionRetriever plus ContextChunk assembly,
+        // shared by POST /api/search and the MCP tool rag_search
+        // (registerMcpServerServices()).
+        $services->set(KnowledgeSearch::class)
+            ->args([
+                service(CollectionRetriever::class),
+                service(CollectionReferenceResolver::class),
+            ]);
+
+        // --- Reindex: moving a collection to another embedding model -------
+        // The documents come from the application: it aliases
+        // ReindexSourceInterface to its implementation (the bundle cannot
+        // know where documents live). With the knowledge base installed the
+        // container fails to compile without that alias; without the
+        // knowledge base the reindexer is not registered.
+        $services->set(CollectionReindexer::class)
+            ->args([
+                service(ReindexSourceInterface::class),
+                service(EmbeddingsProviderLocator::class),
+                service(EmbeddingModelRegistry::class),
+                service(PgVectorStore::class),
+                service(EmbeddingIndexManager::class),
+                service('doctrine.orm.entity_manager'),
+                service('logger')->nullOnInvalid(),
+                service(CollectionLockGuard::class),
+            ]);
+
+        // POST /admin/collections/{id}/reindex and .../reindex/cancel; the
+        // reindex body is validated against Entity/Collection/reindex.input.json.
+        $services->set(CollectionReindexProcessor::class)
+            ->args([
+                service(InputSchemaResolverInterface::class),
+                service(CollectionReindexer::class),
+                service(JobQueueService::class),
+                service('doctrine.orm.entity_manager'),
+                service(ProviderModelResolver::class),
+            ])
+            ->tag('api_platform.state_processor');
+
+        // The model picker of the reindex form on top of reindex.input.json;
+        // ahead of the plain file resolver in the chain.
+        $services->set('dmstr_neuron_ai.input_schema_resolver.collection_reindex', PickerSchemaResolver::class)
+            ->args([
+                service('dmstr_neuron_ai.input_schema_resolver'),
+                Collection::OPERATION_REINDEX,
+                'model',
+                ProviderModel::EMBEDDING_MODEL_PICKER,
+            ])
+            ->tag('dmstr_openapi_json_schema.input_resolver', ['priority' => 20]);
+
+        $services->set(CollectionReindexCancelProcessor::class)
+            ->args([service(CollectionReindexer::class)])
+            ->tag('api_platform.state_processor');
+
+        // --- Collection lock ------------------------------------------------
+        // The lock check of every write path of a collection's content; it
+        // reads the stored lock state (workers hold stale entities). The
+        // service id is the class, so the app autowires it.
+        $services->set(CollectionLockGuard::class)
+            ->args([service('doctrine.dbal.default_connection')]);
+
+        // 423 for PUT, PATCH and DELETE of a locked collection and every
+        // other EntityManager path; changes of the lock fields pass.
+        $services->set(CollectionLockListener::class)
+            ->args([service(CollectionLockGuard::class)])
+            ->tag('doctrine.orm.entity_listener', ['entity' => Collection::class, 'event' => 'preUpdate'])
+            ->tag('doctrine.orm.entity_listener', ['entity' => Collection::class, 'event' => 'preRemove']);
+
+        // POST /admin/collections/{id}/lock and .../unlock.
+        $services->set(CollectionLockProcessor::class)
+            ->args([
+                service('doctrine.orm.entity_manager'),
+                service('security.token_storage'),
+            ])
+            ->tag('api_platform.state_processor');
+
+        $services->set(CollectionUnlockProcessor::class)
+            ->args([service('doctrine.orm.entity_manager')])
+            ->tag('api_platform.state_processor');
+
+        // DELETE /admin/collections/{id}: 423 when locked, 409 while a
+        // reindex is pending, then the content purge of the application
+        // (it aliases CollectionContentPurgerInterface; without the alias
+        // only empty collections are deleted), the scope pruning of the MCP
+        // endpoints (only with dmstr/mcp-endpoint-bundle) and the removal in
+        // one transaction; stored files after the commit.
+        $services->set(CollectionDeleteProcessor::class)
+            ->args([
+                service('doctrine.orm.entity_manager'),
+                service(CollectionLockGuard::class),
+                $config['store']['table'],
+                service(CollectionContentPurgerInterface::class)->nullOnInvalid(),
+                self::mcpEndpointBundleLoaded($builder) ? service(ScopePruner::class) : null,
+                service('logger')->nullOnInvalid(),
+            ])
+            ->tag('api_platform.state_processor');
+
+        $services->set(CollectionReindexJobProcessor::class)
+            ->args([
+                service(CollectionReindexer::class),
+                service('doctrine.orm.entity_manager'),
+            ])
+            ->tag('dmstr.job_queue.processor');
+
+        // Retrieval of a turn's context with the context cap (bundle cap or
+        // the agent version's limits), the expansion (ContextExpander,
+        // config/services/turn.php) and the bundle's instruction text for
+        // paths without an agent.
+        $services->set(ContextRetriever::class)
+            ->args([
+                service(CollectionRetriever::class),
+                service('doctrine.orm.entity_manager'),
+                param('dmstr_neuron_ai.turn.context_max_chunks'),
+                param('dmstr_neuron_ai.turn.context_max_chars'),
+                service(ContextExpander::class),
+                param('dmstr_neuron_ai.turn.context_instruction'),
+                param('dmstr_neuron_ai.turn.retrieval_history_messages'),
+            ]);
+
+        // The context source of the turn runtime (conversation turn,
+        // stateless chat, evaluation): the knowledge collections through
+        // ContextRetriever.
+        $services->alias(ContextSourceInterface::class, ContextRetriever::class);
+    }
+
+    /**
+     * Without the knowledge base: the context source of the turn runtime
+     * that answers without context and rejects every named collection
+     * ({@see NoKnowledgeBaseContextSource}), and the decorator that removes
+     * the Collection resource from API Platform (no route, no OpenAPI path,
+     * {@see NoKnowledgeBaseResourceNameCollectionFactory}).
+     */
+    private function registerNoKnowledgeBaseServices(ContainerConfigurator $container): void
+    {
+        $services = $container->services();
+
+        $services->set(NoKnowledgeBaseContextSource::class)
+            ->args([
+                param('dmstr_neuron_ai.turn.context_instruction'),
+                param('dmstr_neuron_ai.turn.retrieval_history_messages'),
+            ]);
+        $services->alias(ContextSourceInterface::class, NoKnowledgeBaseContextSource::class);
+
+        // Outside the cached factory (priority -10), so the cached names
+        // stay those of the mapping paths.
+        $services->set(NoKnowledgeBaseResourceNameCollectionFactory::class)
+            ->decorate('api_platform.metadata.resource.name_collection_factory', null, -20)
+            ->args([service('.inner')]);
     }
 
     /**
@@ -1145,3 +1276,4 @@ class DmstrNeuronAiBundle extends AbstractBundle
 // - revised 2026-10-16
 // - revised 2026-10-16
 // - revised 2026-11-09
+// - revised 2026-12-01 (knowledge base only with dmstr/neuron-pgvector-store)
