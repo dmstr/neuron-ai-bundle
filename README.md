@@ -5,35 +5,40 @@
 Symfony bundle integrating the [Neuron AI](https://github.com/neuron-core/neuron-ai) framework into an API Platform application. It provides:
 
 - chat and embedding providers built from provider connections (`ollama`, `anthropic`) of dmstr/api-configuration-bundle, managed at runtime, with a model catalogue per connection;
-- an embedding model registry with per-model task prefixes and model-agnostic pgvector store wiring ([dmstr/neuron-pgvector-store](https://github.com/dmstr/neuron-pgvector-store)), with a reindex path per collection and hybrid (keyword plus vector) search;
-- knowledge collections as an API Platform resource, with lock, delete with content and reindex;
-- MCP servers as the `mcp` connection type, a catalogue of their tools, and the knowledge base served as RAG tools over MCP (with dmstr/mcp-endpoint-bundle);
+- an optional knowledge base, loaded only with [dmstr/neuron-pgvector-store](https://github.com/dmstr/neuron-pgvector-store) installed (PostgreSQL with pgvector): an embedding model registry with per-model task prefixes and model-agnostic pgvector store wiring, with a reindex path per collection and hybrid (keyword plus vector) search, and knowledge collections as an API Platform resource, with lock, delete with content and reindex;
+- MCP servers as the `mcp` connection type, a catalogue of their tools, and, with the knowledge base, the knowledge base served as RAG tools over MCP (with dmstr/mcp-endpoint-bundle);
 - persisted conversations with streaming, resume and cancel, including anonymous conversations with a capability token, limits and a scheduled purge;
 - versioned agents with publish, rollback and preview versions, pre-answer rules, output templates and answer gates, an agent chat, an OpenAI-compatible chat API and an agent runner for turns without a request, with an optional per-run tool argument guard;
 - an evaluation of agent versions (batch runs, retrieval metrics, an AI judge, human ratings, run comparison, conversation replay) and feedback;
 - a stateless chat service on the same turn runner, artifact tools for agents, and kernel-free document extraction and heading-aware chunking;
 - test seams (`Dmstr\NeuronAiBundle\Testing`), so no test of a host application contacts a model server or an MCP server.
 
-The bundle owns only its `neuron_*` tables. The documents and chunks of a collection and the vector store table belong to the host application, which connects them to the bundle through a few ports (see [Host application ports](#host-application-ports)).
+The bundle owns only its `neuron_*` tables. The documents and chunks of a collection and the vector store table of the knowledge base belong to the host application, which connects them to the bundle through a few ports (see [Host application ports](#host-application-ports)).
 
 ## Requirements
 
 - PHP >= 8.5 with `ext-json`, `ext-mbstring` and `ext-pdo`
 - Symfony 7.4 (FrameworkBundle, SecurityBundle, Messenger, Scheduler, RateLimiter, Lock), Doctrine ORM 3 with DBAL 3 and DoctrineMigrationsBundle, `gedmo/doctrine-extensions` (the audited fields are `#[Gedmo\Versioned]`)
-- PostgreSQL with [pgvector](https://github.com/pgvector/pgvector) >= 0.8, reached through the host's DBAL connection (so `ext-pdo_pgsql`); the bundle supports no other database
+- A database reached through the host's default DBAL connection: PostgreSQL (`ext-pdo_pgsql`) or MySQL >= 8.0.19 (`ext-pdo_mysql`, see [MySQL 8](#mysql-8)); MariaDB and other databases are not supported
 - API Platform `^4.4.8`
 - [`neuron-core/neuron-ai`](https://github.com/neuron-core/neuron-ai) `>=4.1.11 <4.1.17`: 4.1.17 adds `ClosesOpenTurn`, which inserts a synthetic assistant message when a turn that ended in a terminal tool is replayed and so changes the history the provider sees; that is not supported yet
-- [`dmstr/neuron-pgvector-store`](https://github.com/dmstr/neuron-pgvector-store)
+- For the knowledge base only: [`dmstr/neuron-pgvector-store`](https://github.com/dmstr/neuron-pgvector-store) (a `suggest` of this bundle, required by the host itself) and PostgreSQL with [pgvector](https://github.com/pgvector/pgvector) >= 0.8, see [Features by database and store](#features-by-database-and-store)
 - The dmstr bundles it builds on, installed as dependencies: [`dmstr/api-configuration-bundle`](https://github.com/dmstr/api-configuration-bundle) (connections), [`dmstr/api-platform-utils-bundle`](https://github.com/dmstr/api-platform-utils-bundle) (secret encryption), [`dmstr/openapi-json-schema-bundle`](https://github.com/dmstr/openapi-json-schema-bundle) (input schemas) and [`dmstr/symfony-job-queue-bundle`](https://github.com/dmstr/symfony-job-queue-bundle) (background jobs on Messenger)
 - `symfony/lock` (required): the creation limit of anonymous conversations, the artifact quota and the `neuron` schedule use `lock.factory`; configure a store shared by all PHP processes
-- An implementation of `Dmstr\NeuronAiBundle\Reindex\ReindexSourceInterface`, see [Host application ports](#host-application-ports)
+- With the knowledge base: an implementation of `Dmstr\NeuronAiBundle\Reindex\ReindexSourceInterface`, see [Host application ports](#host-application-ports)
 - A security voter for the bundle's permissions, see [Permissions](#permissions)
-- Optional: [`dmstr/mcp-endpoint-bundle`](https://github.com/dmstr/mcp-endpoint-bundle) to serve the RAG tools over MCP, `lexik/jwt-authentication-bundle` for JWT authentication next to capability tokens and for `forward_jwt` MCP connections, `phpunit/phpunit` for the test helpers in `src/Testing/` (none of them is registered as a service)
+- Optional: [`dmstr/mcp-endpoint-bundle`](https://github.com/dmstr/mcp-endpoint-bundle) to serve the RAG tools over MCP (with the knowledge base), `lexik/jwt-authentication-bundle` for JWT authentication next to capability tokens and for `forward_jwt` MCP connections, `phpunit/phpunit` for the test helpers in `src/Testing/` (none of them is registered as a service)
 
 ## Installation
 
 ```bash
 composer require dmstr/neuron-ai-bundle
+```
+
+A host that wants the knowledge base (PostgreSQL with pgvector only) requires the store package itself; the bundle lists it as a `suggest` only:
+
+```bash
+composer require dmstr/neuron-pgvector-store
 ```
 
 Register the bundle in `config/bundles.php` after the bundles it builds on (Symfony Flex adds most of them):
@@ -57,28 +62,69 @@ Run the migrations afterwards (see [Migrations](#migrations)):
 bin/console doctrine:migrations:migrate --no-interaction
 ```
 
-One piece of wiring is always the host's: it must alias `Dmstr\NeuronAiBundle\Reindex\ReindexSourceInterface` to its own implementation, because the bundle does not know where the documents of a collection live; the container does not compile without it (see [Host application ports](#host-application-ports) and [Reindex to another model](#reindex-to-another-model)). Anonymous conversations need more application wiring (an access policy, the security firewall, a cache pool, a worker consuming `scheduler_neuron`); see [Anonymous access](#anonymous-access). Agents need the api firewall to cover their routes and, optionally, an alias for the application's limit defaults; see [Agent application wiring](#agent-application-wiring). Evaluation and feedback need the api firewall, the permission map and an alias for the application's evaluation settings; see [Evaluation application wiring](#evaluation-application-wiring).
+With the knowledge base installed, one piece of wiring is always the host's: it must alias `Dmstr\NeuronAiBundle\Reindex\ReindexSourceInterface` to its own implementation, because the bundle does not know where the documents of a collection live; the container does not compile without it (without the knowledge base the reindexer is not registered and no alias is needed; see [Host application ports](#host-application-ports) and [Reindex to another model](#reindex-to-another-model)). Anonymous conversations need more application wiring (an access policy, the security firewall, a cache pool, a worker consuming `scheduler_neuron`); see [Anonymous access](#anonymous-access). Agents need the api firewall to cover their routes and, optionally, an alias for the application's limit defaults; see [Agent application wiring](#agent-application-wiring). Evaluation and feedback need the api firewall, the permission map and an alias for the application's evaluation settings; see [Evaluation application wiring](#evaluation-application-wiring).
 
 The bundles this one builds on expect a few things from the host application that they do not register themselves, among them the encryption key `dmstr_api_platform_utils.credential_encryption.key` (see [Connection secrets and encryption](#connection-secrets-and-encryption)); see their READMEs.
 
+**Foreign tables with unknown column types.** doctrine/migrations introspects the whole database of the connection (as far as `doctrine.dbal.schema_filter` lets it) before each migration, and the bundle's migrations describe their changes on that introspected schema through the Doctrine schema API. A table of the host with a column type DBAL does not know, for example the `vector` column of the store table, makes `doctrine:migrations:migrate` fail with `Unknown database type vector requested`. Such a host maps the type (`doctrine.dbal.mapping_types`, for example `vector: vector` together with the DBAL type of dmstr/neuron-pgvector-store) or keeps the table out of the introspection with a `schema_filter`; the test kernel of this bundle does both. The migrations write the type comments (`(DC2Type:…)`) through the schema API only when the host does not set `doctrine.dbal.disable_type_comments`.
+
+## Features by database and store
+
+The knowledge base is decided once, when the container is built: it is loaded when `dmstr/neuron-pgvector-store` is installed (`DmstrNeuronAiBundle::knowledgeBaseInstalled()`); there is no configuration option for it. Everything else runs on PostgreSQL and on MySQL 8.
+
+| Feature area | PostgreSQL with store | PostgreSQL without store | MySQL 8 without store |
+|---|---|---|---|
+| [Provider connections](#provider-connections) and [model catalogue](#model-catalogue) | yes | yes | yes |
+| [MCP connections](#mcp-servers-as-the-mcp-connection-type) and [tool catalogue](#tool-catalogue) | yes | yes | yes |
+| [Conversations](#conversations), turns and [streaming](#streaming) | yes, with retrieval | yes, without retrieval | yes, without retrieval |
+| [Agents and versions](#agents-and-versions), agent chat, agent runner | yes | yes, versions without knowledge collections | yes, versions without knowledge collections |
+| [Anonymous access](#anonymous-access) | yes | yes, releases without knowledge collections | yes, releases without knowledge collections |
+| [Artifact tools](#artifact-tools) | yes | yes | yes |
+| [Evaluation](#evaluation) and [feedback](#feedback) | yes, all modes | mode `agent`, judge, human rating, comparison, replay, feedback; mode `retrieval` and retrieval-only runs answer 422 | as PostgreSQL without store |
+| [OpenAI-compatible chat API](#openai-compatible-chat-api) and the stateless chat | yes | yes, without knowledge collections | yes, without knowledge collections |
+| [Knowledge collections](#knowledge-collections) (`/api/admin/collections`, lock, delete) | yes | no | no |
+| [Embeddings per model](#embeddings-per-model) and the index sync (`neuron:embedding:index:sync`) | yes | no | no |
+| Retrieval and [hybrid search](#hybrid-search), [knowledge search](#knowledge-search) | yes | no | no |
+| [Reindex to another model](#reindex-to-another-model) | yes | no | no |
+| [RAG tools over MCP](#rag-tools-over-mcp) | yes, with dmstr/mcp-endpoint-bundle | no | no |
+
+With the store installed and a default Doctrine connection that is not PostgreSQL, the kernel refuses to boot with a `\LogicException` that names the platform (`Knowledge\KnowledgeBasePlatformCheck`, run on every kernel boot without connecting to the database).
+
+Without the store the bundle registers no vector store, embedding (locator, index manager, `neuron:embedding:index:sync`), retrieval, reindex, collection lock or knowledge MCP service. `Entity\Collection` stays ORM-mapped and its table is created by the migrations, but it is no API resource: `/api/admin/collections` has no route and no OpenAPI path. The host needs no alias for `Reindex\ReindexSourceInterface`, and the turn runtime runs on `Conversation\NoKnowledgeBaseContextSource`, without retrieval. Every request that names knowledge collections answers 422 (`Knowledge\KnowledgeBaseUnavailableException`) instead of running without retrieval: agent candidates and publish, conversation creation, anonymous releases, turns on a pinned agent version that has collections, evaluation starts and stateless chats.
+
+## MySQL 8
+
+The core of the bundle, everything except the knowledge base, runs on MySQL 8; the GitHub workflow runs the suites on MySQL 8.4 without the store (see [Testing](#testing)).
+
+- **Version.** MySQL >= 8.0.19: the artifact upsert uses the row alias of `INSERT ... ON DUPLICATE KEY UPDATE` (`VALUES (...) AS incoming`), which MySQL has since 8.0.19, and the unique text keys use the collation `utf8mb4_0900_bin` (since 8.0.17). The bundle does not check the server version itself; name it in the connection URL (`serverVersion=8.4.11`), so DBAL picks the matching platform.
+- **MariaDB is not supported.** It lacks `BIN_TO_UUID()` and the row alias of the upsert. `Doctrine\SqlPlatform`, through which the hand-written SQL of the core decides its platform, throws a `\LogicException` for MariaDB and every platform other than PostgreSQL and MySQL, on the first such statement (for example the turn lock). The migrations do not refuse MariaDB, because DBAL's MariaDB platform belongs to the MySQL family; do not run them there.
+- **Connection in `utf8mb4`.** Use `charset=utf8mb4` in the URL and create the tables in `utf8mb4` as well: with a charset in the URL DoctrineBundle sets no default table options, and DBAL 3 then creates tables in `utf8` (utf8mb3). Set `doctrine.dbal.default_table_options` (`charset: utf8mb4`, a `utf8mb4` collation such as `utf8mb4_unicode_ci`), as the test kernel does.
+- **UUIDs** are `BINARY(16)` columns (the Symfony `uuid` type); the API shows them as RFC 4122 strings as on PostgreSQL.
+- **JSON fields.** MySQL stores JSON columns in its binary format and does not keep the key order of an object, so the JSON fields of a response (for example `requestData` of an evaluation question or the payloads of the catalogues) can list their keys in another order than they were written. The values are the same.
+- **Timestamps** (`datetimetz`) are `DATETIME` columns without a zone. The hand-written SQL of the bundle writes and compares them in UTC; the ORM writes a date in the zone of its PHP object. Run the PHP processes of the host with the default timezone UTC (`date.timezone = UTC`), so both agree.
+- **Binary collation of unique text keys.** `neuron_agent.slug`, `neuron_collection.name`, `neuron_eval_question.key`, `neuron_provider_model.name`, `neuron_mcp_tool.name`, `neuron_artifact.owner_subject` and `neuron_artifact.path_lower` use `utf8mb4_0900_bin`: they order byte-wise and compare exactly (case, accents and trailing spaces count), as PostgreSQL does. An ordering by one of these columns therefore follows the bytes, not the language, and an exact match (`=`) is case-sensitive.
+- **Generated columns.** The migration `Version20261201212304` (MySQL only) adds the STORED generated columns `neuron_agent_version.published_version_number` and `preview_candidate_hash` with the unique indexes `uniq_neuron_agent_version_agent_number` and `uniq_neuron_agent_version_agent_hash` (the partial unique indexes of PostgreSQL), and `neuron_artifact.path_lower_hash` (the binary SHA-256 of `path_lower`) with the unique index `uniq_neuron_artifact_owner_path_lower`, because `(owner_subject, path_lower)` exceeds the 3072 bytes of an InnoDB key in `utf8mb4`. The database maintains them, the ORM never writes them; `Doctrine\MySqlSchemaListener` adds the same columns, indexes and collations to the schema the ORM generates, so the schema diff stays empty.
+- **Turn lock.** The turn lock is a MySQL user-level lock (`GET_LOCK()`, `IS_USED_LOCK()`), which is server-wide, not per database: its name is `neuron_turn:<16 hex digits of the SHA-256 of the database name>:<32 hex digits of the conversation UUID>`, so two databases on one server never block each other. Like the PostgreSQL advisory lock it belongs to the database session and does not work behind a transaction-pooling connection pooler.
+- **DDL is not transactional.** MySQL commits every DDL statement implicitly, so the migrations run without a transaction there; a migration that fails halfway leaves the statements before the failure applied.
+
 ## Host application ports
 
-The bundle declares ten ports for what only the host application knows. One is mandatory, the others have a default or are optional (the bundle injects them with `nullOnInvalid()` and degrades as described):
+The bundle declares ten ports for what only the host application knows. One is mandatory with the knowledge base, the others have a default or are optional (the bundle injects them with `nullOnInvalid()` and degrades as described). The first five matter only with the knowledge base (`dmstr/neuron-pgvector-store` installed, see [Features by database and store](#features-by-database-and-store)): without it the services that use the first three are not registered, and the last two act on retrieved sources, which a turn without the knowledge base does not have.
 
-| Port | Required | Without an alias |
-| --- | --- | --- |
-| `Reindex\ReindexSourceInterface` | **yes** | the container does not compile (no default, no `nullOnInvalid()`); enumerates and embeds the documents of a collection for the reindex, see [Reindex to another model](#reindex-to-another-model) |
-| `Knowledge\CollectionContentPurgerInterface` | no | only empty collections can be deleted (409 otherwise), see [Deleting a collection](#deleting-a-collection) |
-| `Mcp\Server\CollectionDocumentCounterInterface` | no, default `Mcp\Server\CollectionDocumentCounter` | `documentCount` of `rag_list_collections` is counted in the store table and `chunkCount` is unknown, see [Tools](#tools) |
-| `Retrieval\NeighbourSourceInterface` | no | the neighbour expansion and the neighbours of `rag_get_context` are a no-op, see [Neighbour expansion](#neighbour-expansion) |
-| `Retrieval\SourceFreshnessInterface` | no | the sources of the agent chat carry no `checkedAt` and `changedAt`, see [Agent chat](#agent-chat) |
-| `Anonymous\AnonymousAccessPolicyInterface` | no | anonymous creation and anonymous turns answer 503, see [Access policy](#access-policy) |
-| `Agent\AgentLimitDefaultsInterface` | no | no application default between the version and the bundle default, see [Limit defaults](#limit-defaults) |
-| `Agent\Preview\AgentPreviewRetentionInterface` | no | previews are never purged, every purge run logs a warning, see [Preview versions](#preview-versions) |
-| `Artifact\ArtifactLimitsInterface` | no, default `Artifact\DefaultArtifactLimits` | the bundle's artifact limits apply, see [Artifact tools](#artifact-tools) |
-| `Evaluation\EvaluationSettingsInterface` | no | no judge, no human rating schema and no human rating comparison; feedback uses the bundle default of 30 submissions per subject and hour, see [Evaluation settings](#evaluation-settings) |
+| Port | Required | Knowledge base only | Without an alias |
+| --- | --- | --- | --- |
+| `Reindex\ReindexSourceInterface` | **yes**, with the knowledge base | yes | the container does not compile (no default, no `nullOnInvalid()`); enumerates and embeds the documents of a collection for the reindex, see [Reindex to another model](#reindex-to-another-model). Without the knowledge base no alias is needed |
+| `Knowledge\CollectionContentPurgerInterface` | no | yes | only empty collections can be deleted (409 otherwise), see [Deleting a collection](#deleting-a-collection) |
+| `Mcp\Server\CollectionDocumentCounterInterface` | no, default `Mcp\Server\CollectionDocumentCounter` | yes | `documentCount` of `rag_list_collections` is counted in the store table and `chunkCount` is unknown, see [Tools](#tools) |
+| `Retrieval\NeighbourSourceInterface` | no | yes | the neighbour expansion and the neighbours of `rag_get_context` are a no-op, see [Neighbour expansion](#neighbour-expansion) |
+| `Retrieval\SourceFreshnessInterface` | no | yes | the sources of the agent chat carry no `checkedAt` and `changedAt`, see [Agent chat](#agent-chat) |
+| `Anonymous\AnonymousAccessPolicyInterface` | no | no | anonymous creation and anonymous turns answer 503, see [Access policy](#access-policy) |
+| `Agent\AgentLimitDefaultsInterface` | no | no | no application default between the version and the bundle default, see [Limit defaults](#limit-defaults) |
+| `Agent\Preview\AgentPreviewRetentionInterface` | no | no | previews are never purged, every purge run logs a warning, see [Preview versions](#preview-versions) |
+| `Artifact\ArtifactLimitsInterface` | no, default `Artifact\DefaultArtifactLimits` | no | the bundle's artifact limits apply, see [Artifact tools](#artifact-tools) |
+| `Evaluation\EvaluationSettingsInterface` | no | no | no judge, no human rating schema and no human rating comparison; feedback uses the bundle default of 30 submissions per subject and hour, see [Evaluation settings](#evaluation-settings) |
 
-All names are relative to `Dmstr\NeuronAiBundle\`. A minimal host aliases the mandatory port only:
+All names are relative to `Dmstr\NeuronAiBundle\`. A minimal host with the knowledge base aliases the mandatory port only (a host without it needs no alias at all):
 
 ```yaml
 # config/services.yaml
@@ -164,6 +210,8 @@ Chat and embedding endpoints, credentials and models are not configured here: en
 
 ### Embedding model registry
 
+Applies only with the knowledge base (`dmstr/neuron-pgvector-store` installed, PostgreSQL with pgvector). Without it the registry service and its configuration still exist, but nothing embeds.
+
 The embedding model is a property of each [knowledge collection](#knowledge-collections), chosen as an entry of the [model catalogue](#model-catalogue) that names the `ollama` connection; `embeddings.models` lists the models a collection may use, with what the store, the retriever and the validator need to know about them (the endpoint is the entry's connection). A registered name is the vector label of the model: it matches the catalogue name exactly or with or without `:latest` (`EmbeddingModelRegistry::findEquivalent()`, `forEntry()`), so `nomic-embed-text` covers the entry `nomic-embed-text:latest`, and the store rows and indexes are keyed by the registered name. Each entry has five keys:
 
 | Key | Meaning |
@@ -186,6 +234,8 @@ Validation rules:
 Changing a model's prefixes, provider or dimension changes its vectors: reindex the collections that use it (see [Reindex to another model](#reindex-to-another-model)).
 
 ### Store table
+
+Applies only with the knowledge base (`dmstr/neuron-pgvector-store` installed, PostgreSQL with pgvector); without it the bundle neither reads nor writes a store table, and `store.table` has no effect.
 
 The store table (`store.table`) is model-agnostic: it holds the vectors of several models side by side in the dimensionless column `vector`, every row carries the name of its model in the column `model`, and every model gets one partial HNSW expression index, `idx_<table>_vector_<hash>` with `<hash>` being the first 12 hex characters of `sha1(<model>)`. The store API (`forModel()`, `ensureModelIndex()`, `deleteByModel()`, `countBy()`) is described in the [dmstr/neuron-pgvector-store README](https://github.com/dmstr/neuron-pgvector-store#readme). The service is built with the neuron-ai document schema `Embeddings\EmbeddingDocumentSchema`: the metadata keys `collection_id` and `topic` are filterable (the store adds its column `model`), so the collection scope of the retriever and the deletes per collection are validated against it, and a filter on any other key fails with a `DocumentSchemaException`. It requires pgvector >= 0.8 (for example the image `pgvector/pgvector:0.8.6-pg16`). Keyword search for [hybrid search](#hybrid-search) uses one full-text GIN expression index per language, `idx_<table>_fts_german` and `idx_<table>_fts_english`, on the same table; they cover all models, so no index is created at runtime for them.
 
@@ -215,6 +265,8 @@ The bundle exposes these container parameters:
 The model map is not a parameter; read it through the `Embeddings\EmbeddingModelRegistry` service (`get($name)`, `has($name)`, `names()`, `all()`, `findEquivalent($catalogueName)`, `forEntry($entry)`).
 
 ## Knowledge collections
+
+Applies only with the knowledge base (`dmstr/neuron-pgvector-store` installed, PostgreSQL with pgvector). Without it `Entity\Collection` stays ORM-mapped and its table exists, but the resource below has no route and no OpenAPI path, and every request that names collections answers 422 (see [Features by database and store](#features-by-database-and-store)).
 
 `Dmstr\NeuronAiBundle\Entity\Collection` (table `neuron_collection`) is a named set of documents that share one embedding space. Fields: `id` (UUID), `name` (unique, lowercase letters, digits and dashes, not starting with a dash, max. 190 characters), `description` (optional), `embeddingModel` (the catalogue entry, IRI), `embeddingModelName` (read-only, the registered name), `embeddingConnection` (read-only), `embeddingDimension`, `pendingEmbeddingModel`, `pendingEmbeddingModelName` and `pendingEmbeddingConnection` (read-only), `reindexJobId` (read-only), `keywordLanguage`, `lockedAt`, `lockedBy` and `locked` (read-only, see [Lock](#lock)), `createdAt`, `updatedAt`.
 
@@ -325,7 +377,7 @@ The bundle ships no synchronous reindex command; a host application can run `Rei
 bin/console neuron:embedding:index:sync
 ```
 
-**Port for the host application.** The bundle does not know where documents live. The host application implements `Reindex\ReindexSourceInterface` and aliases it in its `config/services.yaml`; the container does not compile without the alias:
+**Port for the host application.** The bundle does not know where documents live. The host application implements `Reindex\ReindexSourceInterface` and aliases it in its `config/services.yaml`; with the knowledge base installed the container does not compile without the alias:
 
 ```php
 interface ReindexSourceInterface
@@ -568,6 +620,8 @@ In tests, `Testing\FakeMcpTransportFactory` records whether a tool call reached 
 - **Strict tool schemas.** neuron-ai 4.x builds an MCP tool only from an input schema that its tool properties can express: a type list with two non-null types, `$ref`, `allOf` and `oneOf`/`anyOf` next to a `type` or below the top level throw a `ToolException`. `Mcp\McpServerConnector` still turns a top-level property typed only by `oneOf`/`anyOf` branches into that type (`object` when one branch is an object) and drops the branches; every other refused row is skipped with a warning by `forTools()` and rejected by `forToolsStrict()`.
 
 ## RAG tools over MCP
+
+Applies only with the knowledge base (`dmstr/neuron-pgvector-store` installed, PostgreSQL with pgvector) and dmstr/mcp-endpoint-bundle registered; without either the tools and their services are not registered.
 
 The bundle serves the knowledge base as three read-only MCP tools: `Mcp\Server\Resource\Knowledge` is an API Platform resource without HTTP operations whose `McpTool` operations `rag_list_collections`, `rag_search` and `rag_get_context` are reached through [dmstr/mcp-endpoint-bundle](https://github.com/dmstr/mcp-endpoint-bundle) at `/mcp/<slug>`. A tool appears on an endpoint only if the endpoint lists it in `tools`, and it sees only the collections of that endpoint's scope.
 
@@ -1874,7 +1928,7 @@ The whole file is validated first (JSON syntax, shape, types, key pattern, dupli
 
 ### Batch runs
 
-`POST /eval_runs/start` (operation and job type `eval_run_start`, `neuronai:eval:write`) takes `{"agentVersion": "<IRI /api/agent_versions/<uuid> or full UUID>", "mode": "retrieval", "retrievalOnly": false}` (schema `Entity/EvalRun/start.input.json`; 400 for malformed JSON, 422 for a missing `agentVersion` or another property). The optional `mode` selects the metric set: `retrieval` measures every question's retrieval (see [Retrieval metrics](#retrieval-metrics)), `agent` measures nothing beyond the turn. When it is omitted, it is derived from the version: `retrieval` when its configuration has knowledge collections, otherwise `agent`. The run always stores the mode, so a run started without one still shows which metric set applied. The optional boolean `retrievalOnly` (default `false`) starts a retrieval-only run, see below; it implies mode `retrieval` and is stored read-only as `retrievalOnly` on the run. The start answers 422, before a run or job exists, for an unknown version, a disabled agent, a published version that is not the agent's current version, for `"mode": "retrieval"` or `"retrievalOnly": true` on a version without knowledge collections, for `"retrievalOnly": true` together with `"mode": "agent"` and when no question is `active`. Otherwise it stores the run (`pending`, `ownerSubject` = the caller, the mode, the retrieval-only flag, `questionsTotal` = the active questions at that moment, set again by the job, see [Run aggregates](#run-aggregates)), queues a job of the job queue bundle with the input `{"run", "ownerSubject"}` and answers 202 with the run and its `jobId`.
+`POST /eval_runs/start` (operation and job type `eval_run_start`, `neuronai:eval:write`) takes `{"agentVersion": "<IRI /api/agent_versions/<uuid> or full UUID>", "mode": "retrieval", "retrievalOnly": false}` (schema `Entity/EvalRun/start.input.json`; 400 for malformed JSON, 422 for a missing `agentVersion` or another property). The optional `mode` selects the metric set: `retrieval` measures every question's retrieval (see [Retrieval metrics](#retrieval-metrics)), `agent` measures nothing beyond the turn. When it is omitted, it is derived from the version: `retrieval` when its configuration has knowledge collections, otherwise `agent`. The run always stores the mode, so a run started without one still shows which metric set applied. The optional boolean `retrievalOnly` (default `false`) starts a retrieval-only run, see below; it implies mode `retrieval` and is stored read-only as `retrievalOnly` on the run. The start answers 422, before a run or job exists, for an unknown version, a disabled agent, a published version that is not the agent's current version, for `"mode": "retrieval"` or `"retrievalOnly": true` on a version without knowledge collections, for `"retrievalOnly": true` together with `"mode": "agent"` and when no question is `active`; without the knowledge base also for mode `retrieval`, a retrieval-only run and a version with knowledge collections (see [Features by database and store](#features-by-database-and-store)). Otherwise it stores the run (`pending`, `ownerSubject` = the caller, the mode, the retrieval-only flag, `questionsTotal` = the active questions at that moment, set again by the job, see [Run aggregates](#run-aggregates)), queues a job of the job queue bundle with the input `{"run", "ownerSubject"}` and answers 202 with the run and its `jobId`.
 
 **Runs on a candidate.** Instead of `agentVersion` the body may name `{"agent": "<IRI /api/agents/<uuid>, full UUID or slug>", "candidate": true}`: the agent's current candidate is validated like a publish (422 at `candidate/<field>`), frozen as a [preview](#preview-versions) or the existing preview of the unchanged candidate is reused, and the run is created on it; its `agentVersion` is the preview. An unknown or disabled agent answers 422, a concurrent preview creation 409. A preview can also be given directly as `agentVersion`, for example to run the same preview again after the candidate changed: the current-version rule applies to published versions only, so any preview of an enabled agent is startable. Giving both ways in one body (`agentVersion` together with `agent` or `candidate`) answers 422 naming the keys, and `candidate: false` is a schema violation (use `agentVersion` for a published version). The start needs `neuronai:eval:write` only, not the agent permissions. Mode, `retrievalOnly` and every check after the version work the same for previews; their messages name the version as `preview <hash8>` instead of `version <n>`. The preview is created before those checks, so a start refused by them (for example because no question is active) leaves the preview behind, where the next start of the unchanged candidate reuses it or the purge removes it. Runs on a preview are deleted with the preview by the purge, results and ratings included, unless they are still `pending` or `running`.
 
@@ -2142,6 +2196,8 @@ Feedback rated down is a backlog, like the judge's [suggestions](#the-judge): `P
 - **Feedback is not editable.** A submission cannot be corrected or withdrawn through the API; it goes with its conversation. Only its review status and note change.
 
 ## Embeddings per model
+
+This section and its subsections apply only with the knowledge base (`dmstr/neuron-pgvector-store` installed, PostgreSQL with pgvector); without it none of the services below is registered.
 
 Embeddings providers are resolved per (embedding connection, model) pair: the connection is the collection's `ollama` [provider connection](#provider-connections) (the connection of its catalogue entry), the model the registered name, the vector label; there is no `EmbeddingsProviderInterface` container service.
 
@@ -2439,41 +2495,67 @@ self::assertContains('[judge:pass]', $factory->getChatProvider()->getFixtureHits
 | `neuron:provider-models:scan`, `neuron:provider-models:sync` | fill and refresh the [model catalogue](#model-catalogue) |
 | `neuron:mcp:connection:seed` | create or update an `mcp` connection, see [Seeding connections](#seeding-connections) |
 | `neuron:mcp-tools:scan`, `neuron:mcp-tools:sync` | fill and refresh the [tool catalogue](#tool-catalogue) |
-| `neuron:embedding:index:sync` | create the missing per-model vector indexes, see [Store table](#store-table) |
+| `neuron:embedding:index:sync` | create the missing per-model vector indexes, see [Store table](#store-table); registered only with the knowledge base |
 | `neuron:anonymous:purge` | close and delete anonymous conversations, see [Retention and purge](#retention-and-purge) |
 | `neuron:agent:previews:purge` | delete agent previews past their retention, see [Preview versions](#preview-versions) |
 | `neuron:eval:questions:import` | import evaluation questions, see [Importing questions](#importing-questions) |
 
 ## Migrations
 
-The bundle registers its migrations path `./migrations` under the namespace `Dmstr\NeuronAiBundle\Migrations` (prepended, see [Installation](#installation)); they run with the application's migrations (`bin/console doctrine:migrations:migrate`). There are 37 migrations, from `Version20260930054249` to `Version20261120090000` (PostgreSQL). Existing databases store their class names in the migrations table, so the class names never change.
+The bundle registers its migrations path `./migrations` under the namespace `Dmstr\NeuronAiBundle\Migrations` (prepended, see [Installation](#installation)); they run with the application's migrations (`bin/console doctrine:migrations:migrate`). There are 38 migrations, from `Version20260930054249` to `Version20261201212304`, for PostgreSQL and MySQL 8. Existing databases store their class names in the migrations table, so the class names never change.
+
+**Schema API and platforms.** The migrations describe their changes through the Doctrine schema API; where the API cannot give the same result (column order, renames, data rewrites, partial unique indexes, two-step defaults) a migration has one SQL branch per platform. On PostgreSQL the schema after each of the first 37 versions equals the schema of tag 0.2.0, which the GitHub workflow proves version by version (see [Testing](#testing)); an existing installation runs none of them again and misses none. The rewrites of legacy rows (data written before a column or a reference existed) run on PostgreSQL only; on MySQL, which no earlier release supported, they do nothing. A platform that is neither PostgreSQL nor of the MySQL family aborts the migrations. The 38th migration, `Version20261201212304`, does something only on MySQL (the generated key columns, their unique indexes and the binary collations, see [MySQL 8](#mysql-8)); on PostgreSQL it runs no statement and is recorded as executed. Before migrating a host with foreign tables of column types DBAL does not know, read [Foreign tables with unknown column types](#installation).
 
 **Tables of the bundle.** The migrations create and change only the `neuron_*` tables: `neuron_collection`, `neuron_mcp_tool`, `neuron_provider_model`, `neuron_conversation`, `neuron_message`, `neuron_stream_event`, `neuron_agent`, `neuron_agent_version`, `neuron_artifact`, `neuron_eval_question`, `neuron_eval_run`, `neuron_eval_result`, `neuron_evaluation`, `neuron_suggestion`, `neuron_conversation_replay` and `neuron_feedback`.
 
-**Tables of the host application.** The documents and chunks of a collection (for example tables `document` and `chunk`) and the vector store table (`store.table`, default `neuron_documents`; for example `embedding`) are not created by this bundle: they belong to the host application, its entities and its migrations. The bundle reads and writes the store table through dmstr/neuron-pgvector-store and reaches documents and chunks only through the [host application ports](#host-application-ports). In a standalone setup without migrations of its own, create the store table once with `PgVectorStore::setupTable()` of dmstr/neuron-pgvector-store (see [Store table](#store-table)).
+**Tables of the host application.** The documents and chunks of a collection (for example tables `document` and `chunk`) and the vector store table (`store.table`, default `neuron_documents`; for example `embedding`) are not created by this bundle: they belong to the host application, its entities and its migrations. With the knowledge base the bundle reads and writes the store table through dmstr/neuron-pgvector-store; it reaches documents and chunks only through the [host application ports](#host-application-ports). In a standalone setup without migrations of its own, create the store table once with `PgVectorStore::setupTable()` of dmstr/neuron-pgvector-store (see [Store table](#store-table)).
 
 **Ordering.** Doctrine's default comparator orders migrations by their fully qualified class name, so no custom comparator is needed: the bundle's migrations run in the order of their timestamps, and the only foreign table they reference, `dmstr_api_configuration` (foreign keys of `neuron_mcp_tool`, `neuron_provider_model`, `neuron_conversation` and `neuron_collection`, and data migrations of `ollama` connections), is created by dmstr/api-configuration-bundle, whose namespace `Dmstr\ApiConfiguration\Migrations` sorts before `Dmstr\NeuronAiBundle\Migrations`. A new migration keeps a timestamp later than the existing ones.
 
-**Data migrations that can abort.** `Version20261008190000` and `Version20261008200000` give every conversation and every collection an entry of the [model catalogue](#model-catalogue) and make the reference NOT NULL. They abort, with a query that lists the rows in the way, while a conversation or collection exists that cannot get an entry (no provider connection, a connection type the catalogue does not hold, or a model name too long for an entry); delete such rows (a collection together with its vectors, chunks and documents) before migrating.
+**Data migrations that can abort.** On PostgreSQL, `Version20261008190000` and `Version20261008200000` give every conversation and every collection an entry of the [model catalogue](#model-catalogue) and make the reference NOT NULL. They abort, with a query that lists the rows in the way, while a conversation or collection exists that cannot get an entry (no provider connection, a connection type the catalogue does not hold, or a model name too long for an entry); delete such rows (a collection together with its vectors, chunks and documents) before migrating.
 
 ## Testing
 
 The PHPUnit suites live in this repository (configuration `./phpunit.dist.xml`, PHPUnit 12 or 13):
 
-- `unit` (`./tests/Unit`, about 2350 tests): no kernel, no database.
-- `integration` (`./tests/Integration`): boots the test kernel `./tests/Kernel/TestKernel.php`, a minimal host application with the dependency bundles, the [test seams](#test-seams) as provider, model lister and describer, MCP transport and JWT provider, header-based test authentication (`X-Test-User`, `X-Test-Roles`) with neutral test roles (`tests/Kernel/TestRoles.php`) and a test permission voter that maps the bundle's permissions to them. The [host application ports](#host-application-ports) are in-memory doubles (`./tests/Support/Port`), reset after every test by the PHPUnit extension `ResetTestPortsExtension`. About 90 tests need no database; about 1015 tests are in the group `database` and need PostgreSQL with pgvector from `DATABASE_URL` (default in `phpunit.dist.xml`). `tests/Kernel/TestDatabase.php` creates the schema once per process by running all registered migrations, the bundle's own ones included, and then the store table `embedding` with `PgVectorStore::setupTable()`, because no migration owns it.
+- `unit` (`./tests/Unit`): no kernel, no database.
+- `integration` (`./tests/Integration`): boots the test kernel `./tests/Kernel/TestKernel.php`, a minimal host application with the dependency bundles, the [test seams](#test-seams) as provider, model lister and describer, MCP transport and JWT provider, header-based test authentication (`X-Test-User`, `X-Test-Roles`) with neutral test roles (`tests/Kernel/TestRoles.php`) and a test permission voter that maps the bundle's permissions to them. The [host application ports](#host-application-ports) are in-memory doubles (`./tests/Support/Port`), reset after every test by the PHPUnit extension `ResetTestPortsExtension`. The database comes from `DATABASE_URL` (default in `./phpunit.dist.xml`: a local PostgreSQL); the kernel configuration is the same for PostgreSQL and MySQL, the platform follows from the URL. `./tests/Kernel/TestDatabase.php` creates the schema once per process by running all registered migrations, the bundle's own ones included, and then, with the knowledge base, the store table `embedding` with `PgVectorStore::setupTable()`, because no migration owns it.
 
-Every HTTP request of the test kernel opens the PDO connection of the vector store (the factory service `dmstr_neuron_ai.pdo` is built eagerly through a `kernel.terminate` subscriber), so the HTTP tests need the database.
+Test groups:
+
+- `database`: needs the database server from `DATABASE_URL`, PostgreSQL (with pgvector when dmstr/neuron-pgvector-store is installed) or MySQL >= 8.0.19.
+- `knowledge-base`: needs dmstr/neuron-pgvector-store and PostgreSQL with pgvector; a run without the package excludes it.
+- `postgresql`: checks what happens on PostgreSQL only (the data rewrites of the migrations); a run on MySQL excludes it as well.
+
+The knowledge base of the test kernel follows the installed packages, as in a host application; to test without it, remove the package (`composer remove --dev dmstr/neuron-pgvector-store`).
 
 ```bash
 composer install
 vendor/bin/phpunit --testsuite unit
 vendor/bin/phpunit --testsuite integration --exclude-group database
-# with a PostgreSQL server with pgvector (e.g. the image pgvector/pgvector:0.8.6-pg16):
+# PostgreSQL with pgvector (e.g. the image pgvector/pgvector:0.8.6-pg16), with the store:
 DATABASE_URL='postgresql://app:app@127.0.0.1:5432/neuron_ai_test?serverVersion=16&charset=utf8' vendor/bin/phpunit
+# PostgreSQL without pgvector (e.g. postgres:16), store package removed:
+DATABASE_URL='postgresql://app:app@127.0.0.1:5432/neuron_ai_test?serverVersion=16&charset=utf8' vendor/bin/phpunit --exclude-group knowledge-base
+# MySQL 8 (e.g. mysql:8.4.11), store package removed:
+DATABASE_URL='mysql://root:app@127.0.0.1:3306/neuron_ai_test?serverVersion=8.4.11&charset=utf8mb4' vendor/bin/phpunit --exclude-group knowledge-base --exclude-group postgresql
 ```
 
-No test contacts a model server or an MCP server. CI is the GitHub Action `./.github/workflows/tests.yml` (PHP 8.5 with `pdo_pgsql`, service container `pgvector/pgvector:0.8.6-pg16`), which runs both suites.
+On MySQL the tests use the `root` user, because they create a trigger, which needs `SUPER` with binary logging on (the default of the image).
+
+**Schema comparison.** `./tests/Migration/schema-equality.sh` migrates two empty PostgreSQL databases version by version, one from a checkout of tag 0.2.0 and one from the current checkout (each with its own `composer install`), dumps the schema from the PostgreSQL catalogs after each version (columns with types, defaults and comments, indexes with predicates, constraints, sequences, triggers) and fails with the diff of the first version whose schema differs. Versions that exist only in the current checkout are listed, not compared:
+
+```bash
+git worktree add --detach ../neuron-ai-bundle-0.2.0 0.2.0
+composer install --working-dir=../neuron-ai-bundle-0.2.0
+SCHEMA_OLD_DATABASE_URL='postgresql://app:app@127.0.0.1:5432/neuron_schema_old?serverVersion=16&charset=utf8' \
+SCHEMA_NEW_DATABASE_URL='postgresql://app:app@127.0.0.1:5432/neuron_schema_new?serverVersion=16&charset=utf8' \
+    ./tests/Migration/schema-equality.sh ../neuron-ai-bundle-0.2.0 .
+```
+
+Both databases must exist and be empty; the script refuses to run otherwise.
+
+No test contacts a model server or an MCP server. CI is the GitHub Action `./.github/workflows/tests.yml` (PHP 8.5 with `pdo_pgsql` and `pdo_mysql`). It runs both suites in three forms: with dmstr/neuron-pgvector-store on PostgreSQL with pgvector (`pgvector/pgvector:0.8.6-pg16`), with the package removed on PostgreSQL without the extension (`postgres:16`, group `knowledge-base` excluded), and with the package removed on MySQL 8.4 (`mysql:8.4.11`, groups `knowledge-base` and `postgresql` excluded). The form with the store also runs the schema comparison against tag 0.2.0.
 
 ## License
 
