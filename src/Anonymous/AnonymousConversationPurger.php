@@ -8,6 +8,7 @@ namespace Dmstr\NeuronAiBundle\Anonymous;
 
 use Dmstr\NeuronAiBundle\Conversation\ConversationStatus;
 use Dmstr\NeuronAiBundle\Conversation\TurnLock;
+use Dmstr\NeuronAiBundle\Doctrine\SqlPlatform;
 use Dmstr\NeuronAiBundle\Entity\Conversation;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
@@ -102,7 +103,7 @@ final class AnonymousConversationPurger
     private function closeExpired(\DateTimeImmutable $createdBefore, \DateTimeImmutable $now): array
     {
         $where = 'c.anonymous = true AND c.status <> :closed AND c.createdAt <= :before';
-        $parameters = ['closed' => [ConversationStatus::CLOSED, Types::STRING], 'before' => [$createdBefore, Types::DATETIMETZ_IMMUTABLE]];
+        $parameters = ['closed' => [ConversationStatus::CLOSED, Types::STRING], 'before' => [SqlPlatform::utc($createdBefore), Types::DATETIMETZ_IMMUTABLE]];
 
         return $this->each($where, $parameters, function (Conversation $conversation) use ($now): bool {
             if (!$this->closer->close($conversation, Conversation::CLOSE_REASON_RETENTION, $now)) {
@@ -121,7 +122,7 @@ final class AnonymousConversationPurger
     private function deleteDue(\DateTimeImmutable $closedBefore): array
     {
         $where = 'c.anonymous = true AND c.status = :closed AND c.closedAt IS NOT NULL AND c.closedAt <= :before';
-        $parameters = ['closed' => [ConversationStatus::CLOSED, Types::STRING], 'before' => [$closedBefore, Types::DATETIMETZ_IMMUTABLE]];
+        $parameters = ['closed' => [ConversationStatus::CLOSED, Types::STRING], 'before' => [SqlPlatform::utc($closedBefore), Types::DATETIMETZ_IMMUTABLE]];
 
         return $this->each($where, $parameters, function (Conversation $conversation): bool {
             $this->entityManager->remove($conversation);

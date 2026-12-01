@@ -35,7 +35,7 @@ use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
  * One streamed turn of a persisted conversation, in two parts so every
  * client error is answered before the first byte of the stream:
  *
- * - {@see begin()} runs the preflight under the conversation's advisory
+ * - {@see begin()} runs the preflight under the conversation's turn
  *   lock and returns a {@see StreamingTurn} that holds the lock;
  * - {@see StreamingTurn::run()} retrieves, streams the run to a sink,
  *   stores the records and releases the lock.

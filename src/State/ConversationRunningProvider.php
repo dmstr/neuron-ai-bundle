@@ -18,9 +18,9 @@ use Doctrine\DBAL\Connection;
  * api-platform-utils, which decorates the same service) and sets the
  * read-only `running` flag.
  *
- * A turn holds the PostgreSQL advisory lock {@see TurnLock::keyFor()} for
- * its whole run, and the lock dies with the worker, so "running" is derived
- * from `pg_locks` instead of being stored: one query on the default
+ * A turn holds the conversation's turn lock ({@see TurnLock}) for its
+ * whole run, and the lock dies with the worker, so "running" is derived
+ * from the lock instead of being stored: one query on the default
  * connection ({@see TurnLock::isHeld()}). The provider keeps the connection
  * as its constructor argument and wraps it in its own {@see TurnLock}, so
  * its service definition did not change.

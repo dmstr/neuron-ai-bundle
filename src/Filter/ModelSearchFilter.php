@@ -9,6 +9,7 @@ namespace Dmstr\NeuronAiBundle\Filter;
 use ApiPlatform\Doctrine\Orm\Filter\AbstractFilter;
 use ApiPlatform\Doctrine\Orm\Util\QueryNameGeneratorInterface;
 use ApiPlatform\Metadata\Operation;
+use Dmstr\NeuronAiBundle\Doctrine\SqlPlatform;
 use Doctrine\ORM\QueryBuilder;
 
 /**
@@ -20,9 +21,12 @@ use Doctrine\ORM\QueryBuilder;
  * stored reference holds (the UUID). `name` stays an exact filter for
  * lookups.
  *
- * DQL cannot cast the native `uuid` column to text, so the filter runs a
- * DBAL pre-query and restricts the query to the matching ids, as
+ * DQL cannot cast the `uuid` column to text, so the filter runs a DBAL
+ * pre-query and restricts the query to the matching ids, as
  * {@see CapabilityFilter} does; no match short-circuits to an empty result.
+ * The pre-query has one form per platform: `ILIKE` and `id::text` on
+ * PostgreSQL; on MySQL `LOWER() LIKE LOWER()` (case-insensitive whatever
+ * the column's collation) and the hex digits of the `BINARY(16)` id.
  */
 final class ModelSearchFilter extends AbstractFilter
 {
@@ -37,15 +41,21 @@ final class ModelSearchFilter extends AbstractFilter
             return;
         }
 
-        $sql = 'SELECT id FROM neuron_provider_model WHERE name ILIKE :name';
+        $connection = $queryBuilder->getEntityManager()->getConnection();
+        $mySql = SqlPlatform::isMySql($connection);
+        $sql = $mySql
+            ? 'SELECT id FROM neuron_provider_model WHERE LOWER(name) LIKE LOWER(:name)'
+            : 'SELECT id FROM neuron_provider_model WHERE name ILIKE :name';
         $parameters = ['name' => '%'.addcslashes($term, '\\%_').'%'];
         $prefix = strtolower(str_replace('-', '', $term));
         if ('' !== $prefix && 1 === preg_match(self::UUID_PREFIX, $term)) {
-            $sql .= " OR REPLACE(id::text, '-', '') LIKE :prefix";
+            $sql .= $mySql
+                ? ' OR LOWER(HEX(id)) LIKE :prefix'
+                : " OR REPLACE(id::text, '-', '') LIKE :prefix";
             $parameters['prefix'] = $prefix.'%';
         }
 
-        $ids = $queryBuilder->getEntityManager()->getConnection()->fetchFirstColumn($sql, $parameters);
+        $ids = $connection->fetchFirstColumn($sql, $parameters);
 
         if ([] === $ids) {
             $queryBuilder->andWhere('1 = 0');
@@ -57,7 +67,7 @@ final class ModelSearchFilter extends AbstractFilter
         $parameter = $queryNameGenerator->generateParameterName(self::PARAMETER);
         $queryBuilder
             ->andWhere(\sprintf('%s.id IN (:%s)', $alias, $parameter))
-            ->setParameter($parameter, array_map('strval', $ids));
+            ->setParameter($parameter, SqlPlatform::uuidList($connection, $ids), SqlPlatform::UUID_LIST);
     }
 
     public function getDescription(string $resourceClass): array

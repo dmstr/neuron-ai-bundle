@@ -55,7 +55,7 @@ use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
  *   conversation row or its agent version carries
  *   ({@see TurnPersistence::offersMcpTools()}).
  *
- * Then, under the conversation's advisory lock ({@see TurnLock}; held → 409):
+ * Then, under the conversation's turn lock ({@see TurnLock}; held → 409):
  *
  * 1. orphan sweep ({@see TurnPersistence::prepare()}): records left
  *    `streaming` by a dead worker become `aborted`, the stored stream

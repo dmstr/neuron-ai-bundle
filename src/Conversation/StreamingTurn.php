@@ -20,6 +20,7 @@ use Dmstr\NeuronAiBundle\Stream\StreamEventSinkInterface;
 use Dmstr\NeuronAiBundle\Stream\StreamEventStore;
 use Doctrine\DBAL\Connection;
 use Psr\Log\LoggerInterface;
+use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Uid\Uuid;
 
 /**
@@ -439,7 +440,7 @@ final class StreamingTurn
             $lastPoll = $now;
 
             try {
-                $value = $this->connection->fetchOne(self::CANCEL_SQL, ['id' => $id]);
+                $value = $this->connection->fetchOne(self::CANCEL_SQL, ['id' => $id], ['id' => UuidType::NAME]);
                 $cancelled = null !== $value && false !== $value;
             } catch (\Throwable $e) {
                 $this->logger->warning('Could not read the cancel flag: {message}', ['message' => $e->getMessage(), 'exception' => $e]);

@@ -10,6 +10,7 @@ use Dmstr\NeuronAiBundle\Agent\AgentVersionKind;
 use Dmstr\NeuronAiBundle\Anonymous\AnonymousConversationPurger;
 use Dmstr\NeuronAiBundle\Anonymous\SystemActor;
 use Dmstr\NeuronAiBundle\Conversation\TurnLock;
+use Dmstr\NeuronAiBundle\Doctrine\SqlPlatform;
 use Dmstr\NeuronAiBundle\Entity\AgentVersion;
 use Dmstr\NeuronAiBundle\Entity\Conversation;
 use Dmstr\NeuronAiBundle\Evaluation\EvalRunStatus;
@@ -20,6 +21,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Uid\Uuid;
 
 /**
@@ -196,6 +198,7 @@ final class AgentPreviewPurger
                 $runs = (int) $this->connection()->executeStatement(
                     'DELETE FROM neuron_eval_run WHERE agent_version_id = :id',
                     ['id' => $id->toRfc4122()],
+                    ['id' => UuidType::NAME],
                 );
 
                 $removed = 0;
@@ -246,6 +249,7 @@ final class AgentPreviewPurger
         $runs = (int) $this->connection()->fetchOne(
             'SELECT COUNT(*) FROM neuron_eval_run WHERE agent_version_id = :id',
             ['id' => $id->toRfc4122()],
+            ['id' => UuidType::NAME],
         );
 
         return [null, $runs, \count($conversationIds)];
@@ -261,8 +265,8 @@ final class AgentPreviewPurger
 
         return false !== $this->connection()->fetchOne(
             $sql,
-            ['id' => $id->toRfc4122(), 'kind' => AgentVersionKind::PREVIEW->value, 'before' => $before],
-            ['before' => Types::DATETIMETZ_IMMUTABLE],
+            ['id' => $id->toRfc4122(), 'kind' => AgentVersionKind::PREVIEW->value, 'before' => SqlPlatform::utc($before)],
+            ['id' => UuidType::NAME, 'before' => Types::DATETIMETZ_IMMUTABLE],
         );
     }
 
@@ -274,17 +278,18 @@ final class AgentPreviewPurger
     {
         $connection = $this->connection();
         $parameters = ['id' => $id->toRfc4122()];
+        $types = ['id' => UuidType::NAME];
 
-        if (false !== $connection->fetchOne('SELECT 1 FROM neuron_agent WHERE current_version_id = :id LIMIT 1', $parameters)) {
+        if (false !== $connection->fetchOne('SELECT 1 FROM neuron_agent WHERE current_version_id = :id LIMIT 1', $parameters, $types)) {
             return AgentPreviewPurgeReport::SKIP_CURRENT_VERSION;
         }
-        if (false !== $connection->fetchOne('SELECT 1 FROM neuron_conversation_replay WHERE target_version_id = :id LIMIT 1', $parameters)) {
+        if (false !== $connection->fetchOne('SELECT 1 FROM neuron_conversation_replay WHERE target_version_id = :id LIMIT 1', $parameters, $types)) {
             return AgentPreviewPurgeReport::SKIP_REPLAY_TARGET;
         }
         if (false !== $connection->fetchOne(
             'SELECT 1 FROM neuron_eval_run WHERE agent_version_id = :id AND status IN (:active) LIMIT 1',
             $parameters + ['active' => [EvalRunStatus::PENDING, EvalRunStatus::RUNNING]],
-            ['active' => ArrayParameterType::STRING],
+            $types + ['active' => ArrayParameterType::STRING],
         )) {
             return AgentPreviewPurgeReport::SKIP_ACTIVE_EVAL_RUN;
         }
@@ -303,9 +308,10 @@ final class AgentPreviewPurger
         $ids = $this->connection()->fetchFirstColumn(
             'SELECT id FROM neuron_conversation WHERE agent_version = :id ORDER BY id',
             ['id' => $id->toRfc4122()],
+            ['id' => UuidType::NAME],
         );
 
-        return array_values(array_map(static fn (mixed $value): Uuid => Uuid::fromString((string) $value), $ids));
+        return array_values(array_map(SqlPlatform::uuid(...), $ids));
     }
 
     /**
@@ -320,7 +326,7 @@ final class AgentPreviewPurger
             ->from(AgentVersion::class, 'v')
             ->where('v.kind = :kind AND v.publishedAt < :before')
             ->setParameter('kind', AgentVersionKind::PREVIEW->value, Types::STRING)
-            ->setParameter('before', $before, Types::DATETIMETZ_IMMUTABLE)
+            ->setParameter('before', SqlPlatform::utc($before), Types::DATETIMETZ_IMMUTABLE)
             ->orderBy('v.id', 'ASC')
             ->setMaxResults(self::BATCH_SIZE);
         if (null !== $after) {

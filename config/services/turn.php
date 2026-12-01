@@ -133,8 +133,9 @@ return static function (ContainerConfigurator $container): void {
             '$followUpGenerator' => service(FollowUpGenerator::class),
         ]);
 
-    // Advisory lock per conversation on the default connection (the
-    // running flag of a conversation reads pg_locks with the same key).
+    // Session-level lock per conversation on the default connection
+    // (PostgreSQL advisory lock or MySQL user-level lock; the running flag
+    // of a conversation reads the same lock).
     $services->set(TurnLock::class)
         ->args([
             service('doctrine.dbal.default_connection'),

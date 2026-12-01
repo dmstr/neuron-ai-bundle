@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace Dmstr\NeuronAiBundle\JobProcessor;
 
+use Dmstr\NeuronAiBundle\Doctrine\SqlPlatform;
 use Dmstr\NeuronAiBundle\Entity\EvalRun;
 use Dmstr\NeuronAiBundle\Evaluation\BatchReport;
 use Dmstr\NeuronAiBundle\Evaluation\BatchRunner;
@@ -18,6 +19,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Uid\Uuid;
 
 /**
@@ -168,12 +170,12 @@ final class EvalRunJobProcessor implements JobProcessorInterface
                 'UPDATE neuron_eval_run SET status = :failed, finished_at = :at WHERE id = :id AND status IN (:pending, :running)',
                 [
                     'failed' => EvalRunStatus::FAILED,
-                    'at' => $this->clock->now(),
+                    'at' => SqlPlatform::utc($this->clock->now()),
                     'id' => $runId->toRfc4122(),
                     'pending' => EvalRunStatus::PENDING,
                     'running' => EvalRunStatus::RUNNING,
                 ],
-                ['at' => Types::DATETIMETZ_IMMUTABLE],
+                ['at' => Types::DATETIMETZ_IMMUTABLE, 'id' => UuidType::NAME],
             );
         } catch (\Throwable $e) {
             $this->logger->error('Evaluation run {run} could not be marked failed: {message}', ['run' => (string) $runId, 'message' => $e->getMessage(), 'exception' => $e]);
@@ -187,7 +189,7 @@ final class EvalRunJobProcessor implements JobProcessorInterface
     {
         $id = $run->getAgentVersion()->getId();
         // Read from the table: the identity map would answer with the proxy.
-        $exists = $this->entityManager->getConnection()->fetchOne('SELECT 1 FROM neuron_agent_version WHERE id = :id', ['id' => $id->toRfc4122()]);
+        $exists = $this->entityManager->getConnection()->fetchOne('SELECT 1 FROM neuron_agent_version WHERE id = :id', ['id' => $id->toRfc4122()], ['id' => UuidType::NAME]);
         if (false === $exists) {
             throw new \RuntimeException(\sprintf('Agent version "%s" of evaluation run "%s" does not exist (anymore).', $id, $run->getId()));
         }
