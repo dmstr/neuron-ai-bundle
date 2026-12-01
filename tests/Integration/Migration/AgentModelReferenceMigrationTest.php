@@ -8,11 +8,9 @@ namespace Dmstr\NeuronAiBundle\Tests\Integration\Migration;
 
 use Dmstr\NeuronAiBundle\Provider\ModelReferenceMigrationSql;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
+use Dmstr\NeuronAiBundle\Tests\Support\MigrationRunnerTrait;
 use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\Schema\Schema;
-use Doctrine\Migrations\AbstractMigration;
 use PHPUnit\Framework\Attributes\Group;
-use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
 /**
@@ -34,6 +32,8 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 #[Group('database')]
 final class AgentModelReferenceMigrationTest extends KernelTestCase
 {
+    use MigrationRunnerTrait;
+
     private const string MIGRATION = 'Dmstr\\NeuronAiBundle\\Migrations\\Version20261008180000';
 
     private const string PREFIX = 'test-model-ref-migration-';
@@ -106,7 +106,7 @@ final class AgentModelReferenceMigrationTest extends KernelTestCase
         $legacy = $this->insertVersion(7, '{"instructions": "Hi", "provider": "ollama", "model": "mistral"}');
         $untouched = [$unknown => $this->text('neuron_agent_version', 'configuration', $unknown), $legacy => $this->text('neuron_agent_version', 'configuration', $legacy)];
 
-        $this->migrate('up');
+        $this->runMigration(self::MIGRATION, 'up');
 
         self::assertSame(self::MISTRAL, $this->model($exact), 'The exact name wins over the tagged one.');
         self::assertSame(self::LLAMA31_LATEST, $this->model($tagged), 'An untagged name matches the tagged entry.');
@@ -144,7 +144,7 @@ final class AgentModelReferenceMigrationTest extends KernelTestCase
         $current = $this->agent('current', ['model' => '/api/refs/provider_models/'.self::MISTRAL]);
         $currentText = $this->text('neuron_agent', 'candidate', $current);
 
-        $this->migrate('up');
+        $this->runMigration(self::MIGRATION, 'up');
 
         $claude = $this->entry(self::ANTHROPIC, 'claude-test-2');
         self::assertNotNull($claude);
@@ -170,8 +170,8 @@ final class AgentModelReferenceMigrationTest extends KernelTestCase
         $candidate = $this->agent('round-trip', ['connection' => 'b1000000', 'model' => 'llama3.1']);
         $before = $this->decoded('neuron_agent_version', 'configuration', $exact);
 
-        $this->migrate('up');
-        $this->migrate('down');
+        $this->runMigration(self::MIGRATION, 'up');
+        $this->runMigration(self::MIGRATION, 'down');
 
         self::assertSame($before, $this->decoded('neuron_agent_version', 'configuration', $exact), 'Connection and name are back, `connection` right before `model`.');
 
@@ -183,23 +183,6 @@ final class AgentModelReferenceMigrationTest extends KernelTestCase
 
         self::assertNull($this->entry(self::OLLAMA, 'llama3.2:latest'), 'The placeholder no scan took over is deleted.');
         self::assertNotNull($this->entry(self::OLLAMA, 'mistral'), 'Real entries stay.');
-    }
-
-    /**
-     * Runs the statements of the migration's up() or down().
-     */
-    private function migrate(string $direction): void
-    {
-        require_once \dirname(__DIR__, 3).'/migrations/Version20261008180000.php';
-        $class = self::MIGRATION;
-        /** @var AbstractMigration $migration */
-        $migration = new $class($this->connection, new NullLogger());
-        $migration->{$direction}(new Schema());
-
-        self::assertNotEmpty($migration->getSql());
-        foreach ($migration->getSql() as $query) {
-            $this->connection->executeStatement($query->getStatement(), $query->getParameters(), $query->getTypes());
-        }
     }
 
     /**

@@ -8,12 +8,10 @@ namespace Dmstr\NeuronAiBundle\Tests\Integration\Migration;
 
 use Dmstr\NeuronAiBundle\Provider\ModelReferenceMigrationSql;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
+use Dmstr\NeuronAiBundle\Tests\Support\MigrationRunnerTrait;
 use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\Schema\Schema;
-use Doctrine\Migrations\AbstractMigration;
 use Doctrine\Migrations\Exception\AbortMigration;
 use PHPUnit\Framework\Attributes\Group;
-use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
 /**
@@ -39,6 +37,8 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 #[Group('database')]
 final class CollectionModelReferenceMigrationTest extends KernelTestCase
 {
+    use MigrationRunnerTrait;
+
     private const string MIGRATION = 'Dmstr\\NeuronAiBundle\\Migrations\\Version20261008200000';
 
     private const string PREFIX = 'test-coll-model-ref-migration-';
@@ -88,7 +88,7 @@ final class CollectionModelReferenceMigrationTest extends KernelTestCase
 
     public function testCollectionsGetTheEntriesOfTheirCurrentAndPendingPairs(): void
     {
-        $this->migrate('down');
+        $this->runMigration(self::MIGRATION, 'down');
         self::assertFalse($this->hasColumn('embedding_model_id'), 'down() drops the columns');
         self::assertFalse($this->hasColumn('pending_embedding_model_id'));
 
@@ -99,7 +99,7 @@ final class CollectionModelReferenceMigrationTest extends KernelTestCase
         $pendingPlaceholder = $this->collection('pending', self::OLLAMA, 'nomic-embed-text', 'bge-m3', self::REMOTE);
         $pendingWithoutConnection = $this->collection('pending-legacy', self::OLLAMA, 'nomic-embed-text', 'mxbai-embed-large', null);
 
-        $this->migrate('up');
+        $this->runMigration(self::MIGRATION, 'up');
         self::assertTrue($this->hasColumn('embedding_model_id'));
         self::assertTrue($this->hasColumn('pending_embedding_model_id'));
         self::assertSame('NO', $this->nullable('embedding_model_id'), 'The current entry is NOT NULL.');
@@ -135,13 +135,13 @@ final class CollectionModelReferenceMigrationTest extends KernelTestCase
      */
     public function testUpAbortsForACollectionWithoutConnection(): void
     {
-        $this->migrate('down');
+        $this->runMigration(self::MIGRATION, 'down');
         $this->collection('fine', self::OLLAMA, 'nomic-embed-text');
         $legacy = $this->collection('legacy', null, 'nomic-embed-text');
         $entries = (int) $this->connection->fetchOne('SELECT COUNT(*) FROM neuron_provider_model');
 
         try {
-            $this->migrate('up');
+            $this->runMigration(self::MIGRATION, 'up');
             self::fail('Expected an AbortMigration.');
         } catch (AbortMigration $e) {
             self::assertStringStartsWith('1 collection(s) cannot get an entry of the model catalogue', $e->getMessage());
@@ -157,25 +157,8 @@ final class CollectionModelReferenceMigrationTest extends KernelTestCase
 
         // Once the operator removed it, the migration runs.
         $this->connection->executeStatement('DELETE FROM neuron_collection WHERE id = ?', [$legacy]);
-        $this->migrate('up');
+        $this->runMigration(self::MIGRATION, 'up');
         self::assertSame('NO', $this->nullable('embedding_model_id'));
-    }
-
-    /**
-     * Runs the statements of the migration's up() or down().
-     */
-    private function migrate(string $direction): void
-    {
-        require_once \dirname(__DIR__, 3).'/migrations/Version20261008200000.php';
-        $class = self::MIGRATION;
-        /** @var AbstractMigration $migration */
-        $migration = new $class($this->connection, new NullLogger());
-        $migration->{$direction}(new Schema());
-
-        self::assertNotEmpty($migration->getSql());
-        foreach ($migration->getSql() as $query) {
-            $this->connection->executeStatement($query->getStatement(), $query->getParameters(), $query->getTypes());
-        }
     }
 
     /**
