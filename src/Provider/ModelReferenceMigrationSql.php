@@ -38,7 +38,9 @@ use Dmstr\NeuronAiBundle\Entity\Refs\ProviderModel;
  *    only and keeps every other key and value as stored.
  *
  * The fragments are interpolated from constant SQL of the migrations, never
- * from user input.
+ * from user input. The migrations use them on PostgreSQL only: on MySQL the
+ * bundle stored no pair of connection and model name before these
+ * migrations, so there is nothing to migrate there.
  */
 final class ModelReferenceMigrationSql
 {

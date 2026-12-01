@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace Dmstr\NeuronAiBundle\Migrations;
 
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
@@ -31,23 +32,29 @@ final class Version20261005202734 extends AbstractMigration
 
     public function up(Schema $schema): void
     {
-        $this->addSql('ALTER TABLE neuron_collection ADD embedding_connection_id UUID DEFAULT NULL');
-        $this->addSql('ALTER TABLE neuron_collection ADD pending_embedding_connection_id UUID DEFAULT NULL');
-        $this->addSql("COMMENT ON COLUMN neuron_collection.embedding_connection_id IS '(DC2Type:uuid)'");
-        $this->addSql("COMMENT ON COLUMN neuron_collection.pending_embedding_connection_id IS '(DC2Type:uuid)'");
-        $this->addSql('CREATE INDEX IDX_9A8D89A012CB3F5F ON neuron_collection (embedding_connection_id)');
-        $this->addSql('CREATE INDEX IDX_9A8D89A0F5C46869 ON neuron_collection (pending_embedding_connection_id)');
-        $this->addSql('ALTER TABLE neuron_collection ADD CONSTRAINT FK_9A8D89A012CB3F5F FOREIGN KEY (embedding_connection_id) REFERENCES dmstr_api_configuration (id) NOT DEFERRABLE INITIALLY IMMEDIATE');
-        $this->addSql('ALTER TABLE neuron_collection ADD CONSTRAINT FK_9A8D89A0F5C46869 FOREIGN KEY (pending_embedding_connection_id) REFERENCES dmstr_api_configuration (id) NOT DEFERRABLE INITIALLY IMMEDIATE');
+        $collection = $schema->getTable('neuron_collection');
+        $collection->addColumn('embedding_connection_id', 'uuid', ['notnull' => false]);
+        $collection->addColumn('pending_embedding_connection_id', 'uuid', ['notnull' => false]);
+        $collection->addIndex(['embedding_connection_id'], 'IDX_9A8D89A012CB3F5F');
+        $collection->addIndex(['pending_embedding_connection_id'], 'IDX_9A8D89A0F5C46869');
+        $collection->addForeignKeyConstraint('dmstr_api_configuration', ['embedding_connection_id'], ['id'], [], 'FK_9A8D89A012CB3F5F');
+        $collection->addForeignKeyConstraint('dmstr_api_configuration', ['pending_embedding_connection_id'], ['id'], [], 'FK_9A8D89A0F5C46869');
     }
 
     public function down(Schema $schema): void
     {
-        $this->addSql('ALTER TABLE neuron_collection DROP CONSTRAINT FK_9A8D89A0F5C46869');
-        $this->addSql('ALTER TABLE neuron_collection DROP CONSTRAINT FK_9A8D89A012CB3F5F');
-        $this->addSql('DROP INDEX IDX_9A8D89A0F5C46869');
-        $this->addSql('DROP INDEX IDX_9A8D89A012CB3F5F');
-        $this->addSql('ALTER TABLE neuron_collection DROP pending_embedding_connection_id');
-        $this->addSql('ALTER TABLE neuron_collection DROP embedding_connection_id');
+        $collection = $schema->getTable('neuron_collection');
+        $collection->removeForeignKey('FK_9A8D89A0F5C46869');
+        $collection->removeForeignKey('FK_9A8D89A012CB3F5F');
+        $collection->dropIndex('IDX_9A8D89A0F5C46869');
+        $collection->dropIndex('IDX_9A8D89A012CB3F5F');
+        $collection->dropColumn('pending_embedding_connection_id');
+        $collection->dropColumn('embedding_connection_id');
+    }
+
+    public function isTransactional(): bool
+    {
+        // DDL commits implicitly on MySQL.
+        return !$this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform;
     }
 }

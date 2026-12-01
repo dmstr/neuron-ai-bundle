@@ -7,6 +7,8 @@ declare(strict_types=1);
 namespace Dmstr\NeuronAiBundle\Migrations;
 
 use Dmstr\NeuronAiBundle\Provider\ModelReferenceMigrationSql as Sql;
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
@@ -63,37 +65,63 @@ final class Version20261008190000 extends AbstractMigration
 
     public function up(Schema $schema): void
     {
-        $query = self::withoutEntryQuery();
-        $count = (int) $this->connection->fetchOne('SELECT COUNT(*) FROM ('.$query.') w');
-        $this->abortIf($count > 0, \sprintf(
-            '%d conversation(s) cannot get an entry of the model catalogue (no provider connection, a connection type the catalogue does not hold, or a model name too long for an entry), so neuron_conversation.provider_model_id cannot become NOT NULL. Delete them, then migrate again: with SQL (messages, stream events and replay records cascade), or through DELETE /api/conversations/{id} of the previous release, before its upgrade. List them with: %s',
-            $count,
-            $query,
-        ));
+        $platform = $this->connection->getDatabasePlatform();
 
-        $this->addSql('ALTER TABLE neuron_conversation ADD provider_model_id UUID DEFAULT NULL');
-        $this->addSql("COMMENT ON COLUMN neuron_conversation.provider_model_id IS '(DC2Type:uuid)'");
-        $this->addSql('CREATE INDEX IDX_604506E23137D90E ON neuron_conversation (provider_model_id)');
-        $this->addSql('ALTER TABLE neuron_conversation ADD CONSTRAINT FK_604506E23137D90E FOREIGN KEY (provider_model_id) REFERENCES neuron_provider_model (id) NOT DEFERRABLE INITIALLY IMMEDIATE');
+        if ($platform instanceof PostgreSQLPlatform) {
+            // SQL on PostgreSQL: the backfill runs between adding the column
+            // and making it NOT NULL, and addSql statements would run before
+            // the SQL of the schema diff.
+            $query = self::withoutEntryQuery();
+            $count = (int) $this->connection->fetchOne('SELECT COUNT(*) FROM ('.$query.') w');
+            $this->abortIf($count > 0, \sprintf(
+                '%d conversation(s) cannot get an entry of the model catalogue (no provider connection, a connection type the catalogue does not hold, or a model name too long for an entry), so neuron_conversation.provider_model_id cannot become NOT NULL. Delete them, then migrate again: with SQL (messages, stream events and replay records cascade), or through DELETE /api/conversations/{id} of the previous release, before its upgrade. List them with: %s',
+                $count,
+                $query,
+            ));
 
-        $this->addSql(Sql::insertPlaceholders(self::CONVERSATION_PAIRS));
-        $this->addSql(\sprintf(
-            <<<'SQL'
-                UPDATE neuron_conversation c
-                SET provider_model_id = r.model_id
-                FROM (SELECT p.row_id, %s AS model_id FROM (%s) p) r
-                WHERE c.id = r.row_id AND r.model_id IS NOT NULL
-                SQL,
-            Sql::entryId('p.connection_id', 'p.name'),
-            self::CONVERSATION_PAIRS,
-        ));
-        $this->addSql('ALTER TABLE neuron_conversation ALTER provider_model_id SET NOT NULL');
+            $this->addSql('ALTER TABLE neuron_conversation ADD provider_model_id UUID DEFAULT NULL');
+            $this->addSql("COMMENT ON COLUMN neuron_conversation.provider_model_id IS '(DC2Type:uuid)'");
+            $this->addSql('CREATE INDEX IDX_604506E23137D90E ON neuron_conversation (provider_model_id)');
+            $this->addSql('ALTER TABLE neuron_conversation ADD CONSTRAINT FK_604506E23137D90E FOREIGN KEY (provider_model_id) REFERENCES neuron_provider_model (id) NOT DEFERRABLE INITIALLY IMMEDIATE');
+
+            $this->addSql(Sql::insertPlaceholders(self::CONVERSATION_PAIRS));
+            $this->addSql(\sprintf(
+                <<<'SQL'
+                    UPDATE neuron_conversation c
+                    SET provider_model_id = r.model_id
+                    FROM (SELECT p.row_id, %s AS model_id FROM (%s) p) r
+                    WHERE c.id = r.row_id AND r.model_id IS NOT NULL
+                    SQL,
+                Sql::entryId('p.connection_id', 'p.name'),
+                self::CONVERSATION_PAIRS,
+            ));
+            $this->addSql('ALTER TABLE neuron_conversation ALTER provider_model_id SET NOT NULL');
+
+            return;
+        }
+
+        $this->abortIf(!$platform instanceof AbstractMySQLPlatform, 'Unsupported database platform '.$platform::class.'.');
+
+        // Schema API on MySQL: the bundle runs there from this release on,
+        // so neuron_conversation holds no row yet; the column is NOT NULL
+        // from the start, without check and backfill.
+        $conversation = $schema->getTable('neuron_conversation');
+        $conversation->addColumn('provider_model_id', 'uuid');
+        $conversation->addIndex(['provider_model_id'], 'IDX_604506E23137D90E');
+        $conversation->addForeignKeyConstraint('neuron_provider_model', ['provider_model_id'], ['id'], [], 'FK_604506E23137D90E');
     }
 
     public function down(Schema $schema): void
     {
-        $this->addSql('ALTER TABLE neuron_conversation DROP CONSTRAINT FK_604506E23137D90E');
-        $this->addSql('DROP INDEX IDX_604506E23137D90E');
-        $this->addSql('ALTER TABLE neuron_conversation DROP provider_model_id');
+        $conversation = $schema->getTable('neuron_conversation');
+        $conversation->removeForeignKey('FK_604506E23137D90E');
+        $conversation->dropIndex('IDX_604506E23137D90E');
+        $conversation->dropColumn('provider_model_id');
+    }
+
+    public function isTransactional(): bool
+    {
+        // DDL commits implicitly on MySQL.
+        return !$this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform;
     }
 }

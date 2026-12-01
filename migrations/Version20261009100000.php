@@ -6,7 +6,9 @@ declare(strict_types=1);
 
 namespace Dmstr\NeuronAiBundle\Migrations;
 
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Schema\Schema;
+use Doctrine\DBAL\Types\Types;
 use Doctrine\Migrations\AbstractMigration;
 
 /**
@@ -27,15 +29,23 @@ final class Version20261009100000 extends AbstractMigration
 
     public function up(Schema $schema): void
     {
-        $this->addSql('ALTER TABLE neuron_mcp_tool ADD title VARCHAR(255) DEFAULT NULL');
-        $this->addSql('ALTER TABLE neuron_mcp_tool ADD annotations JSON DEFAULT NULL');
-        $this->addSql('ALTER TABLE neuron_mcp_tool ADD meta JSON DEFAULT NULL');
+        $table = $schema->getTable('neuron_mcp_tool');
+        $table->addColumn('title', Types::STRING, ['length' => 255, 'notnull' => false]);
+        $table->addColumn('annotations', Types::JSON, ['notnull' => false]);
+        $table->addColumn('meta', Types::JSON, ['notnull' => false]);
     }
 
     public function down(Schema $schema): void
     {
-        $this->addSql('ALTER TABLE neuron_mcp_tool DROP meta');
-        $this->addSql('ALTER TABLE neuron_mcp_tool DROP annotations');
-        $this->addSql('ALTER TABLE neuron_mcp_tool DROP title');
+        $table = $schema->getTable('neuron_mcp_tool');
+        $table->dropColumn('meta');
+        $table->dropColumn('annotations');
+        $table->dropColumn('title');
+    }
+
+    public function isTransactional(): bool
+    {
+        // DDL commits implicitly on MySQL.
+        return !$this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform;
     }
 }

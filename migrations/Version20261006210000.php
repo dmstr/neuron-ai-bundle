@@ -6,6 +6,8 @@ declare(strict_types=1);
 
 namespace Dmstr\NeuronAiBundle\Migrations;
 
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
@@ -33,6 +35,15 @@ final class Version20261006210000 extends AbstractMigration
 
     public function up(Schema $schema): void
     {
+        $platform = $this->connection->getDatabasePlatform();
+        $this->abortIf(!$platform instanceof PostgreSQLPlatform && !$platform instanceof AbstractMySQLPlatform, 'Unsupported database platform '.$platform::class.'.');
+
+        if ($platform instanceof AbstractMySQLPlatform) {
+            // Nothing on MySQL: the candidates in the old shape were
+            // written while the bundle ran on PostgreSQL only.
+            return;
+        }
+
         $this->addSql(<<<'SQL'
             UPDATE neuron_agent
             SET candidate = (
@@ -52,6 +63,15 @@ final class Version20261006210000 extends AbstractMigration
 
     public function down(Schema $schema): void
     {
+        $platform = $this->connection->getDatabasePlatform();
+        $this->abortIf(!$platform instanceof PostgreSQLPlatform && !$platform instanceof AbstractMySQLPlatform, 'Unsupported database platform '.$platform::class.'.');
+
+        if ($platform instanceof AbstractMySQLPlatform) {
+            // Nothing on MySQL: up() moved nothing there; candidates written
+            // since keep their modelOptions.
+            return;
+        }
+
         $this->addSql(<<<'SQL'
             UPDATE neuron_agent
             SET candidate = (
@@ -63,5 +83,11 @@ final class Version20261006210000 extends AbstractMigration
             )::json
             WHERE jsonb_exists(candidate::jsonb, 'modelOptions')
             SQL);
+    }
+
+    public function isTransactional(): bool
+    {
+        // DDL commits implicitly on MySQL.
+        return !$this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform;
     }
 }
