@@ -17,6 +17,14 @@ All notable changes to this bundle. The format follows [Keep a Changelog](https:
 - Capability-token callers see public fields only: messages without provider, model, usage, tool input and results, errors and response schema, sources reduced to the keys of the public stream, and no reasoning or tool-call messages; conversations without provider, model, collections, MCP connections, agent version, owner, token usage and connection. The anonymous and public start responses use the same reduced conversation. A client that read these fields from an anonymous conversation gets them no longer.
 - The stream of every anonymous conversation, not only of a public one, carries only the events a visitor needs, through an allowlist: `reasoning`, `tool_call`, `tool_result` and any type a later version adds are dropped; `done` has no provider, model, connection or usage; `terminal_tool`, `rule`, `limit` and `turn_limit` keep the answer or reason but not the tool name, call id, rule name, match or tool-call counts; every listed type keeps only its documented keys; `error` has a generic message. The stored events stay complete.
 
+## [0.3.1] - 2026-12-02
+
+No action is needed on upgrade.
+
+### Fixed
+
+- Host application resources: the bundle prepended its resource directories to `api_platform.mapping.paths`. API Platform adds the application's default resource directories (`src/Entity`, `src/ApiResource`, `config/api_platform`) only while that list is empty, so an application that relied on these defaults lost all of its own API Platform resources, and their routes answered 404. The bundle no longer touches `api_platform.mapping.paths`: API Platform discovers `src/Entity` through the registered bundle, and the new compiler pass `DependencyInjection\ResourceClassDirectoriesPass` appends the bundle's other resource directories (`src/Anonymous`, and `src/Mcp/Server/Resource` with the knowledge base and dmstr/mcp-endpoint-bundle) to `api_platform.resource_class_directories`. The bundle's resources, routes and OpenAPI paths are unchanged. An application that added its own `api_platform.mapping.paths` as a workaround can keep or drop it.
+
 ## [0.3.0] - 2026-12-02
 
 ### Changed
