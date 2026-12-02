@@ -112,6 +112,9 @@ final class AnonymousLimitsTest extends ApiTestCase
 
         self::assertSame(200, $streamed->getStatusCode(), $streamed->getContent(false));
         self::assertStringContainsString('event: done', $streamed->getContent());
+        // The visitor-safe stream: `done` without model, connection or usage.
+        self::assertStringNotContainsString('"usage"', $streamed->getContent());
+        self::assertStringNotContainsString('"model"', $streamed->getContent());
         $row = AnonymousFixtures::row($id);
         self::assertSame(1, (int) $row['turn_count']);
         self::assertSame(ConversationStatus::CLOSED, $row['status']);
@@ -346,7 +349,8 @@ final class AnonymousLimitsTest extends ApiTestCase
         $response = AnonymousFixtures::create($this->client, AnonymousFixtures::randomAddress());
         self::assertSame(201, $response->getStatusCode(), $response->getContent(false));
         $data = $response->toArray();
-        self::assertSame($published->toArray()['@id'], $data['conversation']['agentVersion']);
+        AnonymousFixtures::assertPublicOnly($data['conversation']);
+        self::assertSame($published->toArray()['@id'], AnonymousFixtures::adminView($this->client, (string) $data['conversation']['id'])['agentVersion']);
 
         return [(string) $data['conversation']['id'], (string) $data['token']];
     }

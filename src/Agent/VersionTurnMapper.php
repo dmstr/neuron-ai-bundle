@@ -24,6 +24,7 @@ use Dmstr\NeuronAiBundle\Entity\Refs\ProviderModel;
 use Dmstr\NeuronAiBundle\Knowledge\KnowledgeBaseAvailability;
 use Dmstr\NeuronAiBundle\Knowledge\KnowledgeBaseUnavailableException;
 use Dmstr\NeuronAiBundle\Mcp\McpConnectionResolver;
+use Dmstr\NeuronAiBundle\Mcp\McpConnectionRestriction;
 use Dmstr\NeuronAiBundle\Mcp\McpToolFactory;
 use Dmstr\NeuronAiBundle\Provider\Connection\ProviderConnectionReferenceException;
 use Dmstr\NeuronAiBundle\Provider\Connection\ProviderConnectionResolver;
@@ -203,6 +204,9 @@ final class VersionTurnMapper
      * @param bool                    $withMcpTools false: the version's `mcpTools` are neither checked nor built
      *                                              (tools, MCP connections and terminal tools are empty)
      * @param ArtifactAccess|null     $artifacts    the turn's artifact access ({@see artifactAccessFor()}); null: no artifact tools
+     * @param bool                    $withRestrictedMcpTools false: the `mcpTools` of restricted connections
+     *                                              ({@see McpConnectionRestriction}) are left out, with a warning
+     *                                              (anonymous and public conversations)
      *
      * @throws StaleReferenceException          for a reference of the version that no longer resolves
      * @throws KnowledgeBaseUnavailableException for a version with collections without the knowledge base (422)
@@ -210,7 +214,7 @@ final class VersionTurnMapper
      *                                          named like an artifact tool of the turn
      * @throws \LogicException                  for an artifact access without a toolkit factory
      */
-    public function map(AgentVersion $version, array $variables = [], ?string $language = null, ?int $maxToolCalls = null, bool $withMcpTools = true, ?ArtifactAccess $artifacts = null): TurnConfiguration
+    public function map(AgentVersion $version, array $variables = [], ?string $language = null, ?int $maxToolCalls = null, bool $withMcpTools = true, ?ArtifactAccess $artifacts = null, bool $withRestrictedMcpTools = true): TurnConfiguration
     {
         $configuration = AgentConfiguration::fromArray($version->getConfiguration());
         // First: without the knowledge base no turn of a version with
@@ -246,7 +250,7 @@ final class VersionTurnMapper
         [$connection, $model] = $this->resolveModel($version, $configuration);
         $this->checkCollections($version, $configuration);
         $scope = RetrievalScope::of($configuration, $this->defaultRetrievalDepth);
-        [$tools, $connections, $terminalTools] = $withMcpTools ? $this->buildTools($version, $configuration) : [[], [], []];
+        [$tools, $connections, $terminalTools] = $withMcpTools ? $this->buildTools($version, $configuration, $withRestrictedMcpTools) : [[], [], []];
         if (null !== $artifacts) {
             $toolkit = ($this->artifactToolkits ?? throw new \LogicException('Artifact tools need the ArtifactToolkitFactory.'))->forAccess($artifacts);
             $tools = self::appendArtifactTools($tools, $toolkit);
@@ -380,9 +384,11 @@ final class VersionTurnMapper
     /**
      * @return array{0: list<ToolInterface>, 1: list<string>, 2: list<string>} tools, connection names, terminal tool names
      */
-    private function buildTools(AgentVersion $version, AgentConfiguration $configuration): array
+    private function buildTools(AgentVersion $version, AgentConfiguration $configuration, bool $withRestricted = true): array
     {
         $rows = [];
+        /** @var list<int> $positions the mcpTools index of each row */
+        $positions = [];
         /** @var array<string, string> $connections connection id => name, first-use order */
         $connections = [];
         $terminalTools = [];
@@ -402,7 +408,20 @@ final class VersionTurnMapper
                 throw StaleReferenceException::at($version, $path.'/name', self::missingTool($connection, $tool['name']));
             }
 
+            // Checked after the tool, so a stale reference still fails the
+            // same way for every caller.
+            if (!$withRestricted && McpConnectionRestriction::isRestricted($connection->getConfigJson())) {
+                $this->logger?->warning('MCP tool {tool} of agent {agent} was not offered: its connection {connection} is restricted, and this conversation is anonymous.', [
+                    'tool' => $tool['name'],
+                    'agent' => $version->getAgent()->getSlug(),
+                    'connection' => $connection->getName(),
+                ]);
+
+                continue;
+            }
+
             $rows[] = $row;
+            $positions[] = $index;
             $connections[(string) $connection->getId()] ??= $connection->getName();
             if ($tool['terminal']) {
                 $terminalTools[] = $tool['name'];
@@ -412,12 +431,11 @@ final class VersionTurnMapper
         try {
             $tools = $this->toolFactory->forToolsStrict($rows);
         } catch (\UnexpectedValueException $e) {
-            // The code is the position of the unbuildable row, which is the
-            // index of its mcpTools entry.
-            $index = $e->getCode();
-            $row = $rows[$index] ?? throw $e;
+            // The code is the position of the unbuildable row; rows left out
+            // above shift it against the index of its mcpTools entry.
+            $row = $rows[$e->getCode()] ?? throw $e;
 
-            throw StaleReferenceException::at($version, \sprintf('configuration/mcpTools/%d/name', $index), self::missingTool($row->getApiConfiguration(), $row->getName()));
+            throw StaleReferenceException::at($version, \sprintf('configuration/mcpTools/%d/name', $positions[$e->getCode()]), self::missingTool($row->getApiConfiguration(), $row->getName()));
         }
 
         // The factory may build fewer tools than referenced: a forward_jwt

@@ -31,8 +31,10 @@ use Dmstr\NeuronAiBundle\Anonymous\ClientAddressHasher;
 use Dmstr\NeuronAiBundle\Anonymous\ConversationCloser;
 use Dmstr\NeuronAiBundle\Anonymous\NeuronScheduleProvider;
 use Dmstr\NeuronAiBundle\Anonymous\PurgeAnonymousConversationsHandler;
+use Dmstr\NeuronAiBundle\Anonymous\ShareToken;
 use Dmstr\NeuronAiBundle\Anonymous\SystemActor;
 use Dmstr\NeuronAiBundle\Command\AnonymousPurgeCommand;
+use Dmstr\NeuronAiBundle\Controller\PublicShareController;
 use Dmstr\NeuronAiBundle\Conversation\ConversationReferences;
 use Dmstr\NeuronAiBundle\Conversation\ProviderSelection;
 use Dmstr\NeuronAiBundle\Conversation\TurnLock;
@@ -40,6 +42,7 @@ use Dmstr\NeuronAiBundle\Knowledge\KnowledgeBaseAvailability;
 use Dmstr\NeuronAiBundle\Mcp\McpConnectionResolver;
 use Dmstr\NeuronAiBundle\State\AnonymousConversationCreateProcessor;
 use Dmstr\NeuronAiBundle\State\InputBodyValidator;
+use Dmstr\NeuronAiBundle\State\PublicAgentConversationCreateProcessor;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 
 use function Symfony\Component\DependencyInjection\Loader\Configurator\param;
@@ -55,12 +58,27 @@ return static function (ContainerConfigurator $container): void {
     $services->set(ClientAddressHasher::class)
         ->args([param('dmstr_neuron_ai.anonymous.address_hash_key')]);
 
+    // Share ids of public conversations, keyed like the address hash.
+    $services->set(ShareToken::class)
+        ->args([param('dmstr_neuron_ai.anonymous.address_hash_key')]);
+
     // Creations per address and hour; the limit is read per request from
     // the access policy. The lock factory makes the count atomic.
     $services->set(AnonymousCreationRateLimiter::class)
         ->args([
             service('dmstr_neuron_ai.anonymous.rate_limiter_storage'),
             service('lock.factory')->nullOnInvalid(),
+        ]);
+
+    // Calls to a public agent per address and hour, new chats and questions
+    // in one window (same storage); read by the creator and the turn gate
+    // (TurnPersistence).
+    $services->set('dmstr_neuron_ai.anonymous.public_call_rate_limiter', AnonymousCreationRateLimiter::class)
+        ->args([
+            service('dmstr_neuron_ai.anonymous.rate_limiter_storage'),
+            service('lock.factory')->nullOnInvalid(),
+            AnonymousCreationRateLimiter::PUBLIC_CALL_ID,
+            'Too many requests were sent from this address; try again later.',
         ]);
 
     // Closes conversations (turn gate, purge).
@@ -103,7 +121,20 @@ return static function (ContainerConfigurator $container): void {
             '$turnMapper' => service(VersionTurnMapper::class),
             '$limitResolver' => service(LimitResolver::class),
             '$limitDefaults' => service(AgentLimitDefaultsInterface::class)->nullOnInvalid(),
+            '$publicCallRateLimiter' => service('dmstr_neuron_ai.anonymous.public_call_rate_limiter'),
+            '$shareToken' => service(ShareToken::class),
         ]);
+
+    // Read-only report of a public conversation by its share id.
+    $services->set(PublicShareController::class)
+        ->args([
+            service(ShareToken::class),
+            service('doctrine.orm.entity_manager'),
+            service(ClientAddressHasher::class),
+            service(AnonymousAccessPolicyInterface::class)->nullOnInvalid(),
+            service('dmstr_neuron_ai.anonymous.public_call_rate_limiter'),
+        ])
+        ->tag('controller.service_arguments');
 
     // POST /conversations/anonymous (conversation_anonymous).
     $services->set(AnonymousConversationCreateProcessor::class)
@@ -111,6 +142,11 @@ return static function (ContainerConfigurator $container): void {
             service(AnonymousConversationCreator::class),
             service(InputBodyValidator::class),
         ])
+        ->tag('api_platform.state_processor');
+
+    // POST /public/agents/{slug}/conversations (conversation_public_agent).
+    $services->set(PublicAgentConversationCreateProcessor::class)
+        ->args([service(AnonymousConversationCreator::class)])
         ->tag('api_platform.state_processor');
 
     // Retention close and deletion of anonymous conversations, under the

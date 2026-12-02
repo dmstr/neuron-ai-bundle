@@ -79,6 +79,33 @@ abstract class AnonymousFixtures extends ApiTestCase
     }
 
     /**
+     * The conversation as an admin reads it: the full view with the fields
+     * a capability token holder no longer sees (owner, provider, agent
+     * version, ...).
+     *
+     * @return array<string, mixed>
+     */
+    public static function adminView(Client $client, string $id): array
+    {
+        $response = $client->request('GET', '/api/conversations/'.$id, ['headers' => ['Accept' => 'application/ld+json']]);
+        self::assertSame(200, $response->getStatusCode(), $response->getContent(false));
+
+        return $response->toArray();
+    }
+
+    /**
+     * Fields a capability token holder must not see in a conversation.
+     *
+     * @param array<string, mixed> $conversation
+     */
+    public static function assertPublicOnly(array $conversation): void
+    {
+        foreach (['ownerSubject', 'provider', 'model', 'modelName', 'connection', 'agentVersion', 'collections', 'mcpConnections', 'tokensUsed'] as $field) {
+            self::assertArrayNotHasKey($field, $conversation, $field.' is internal');
+        }
+    }
+
+    /**
      * Headers of a request authenticated by a capability token only.
      *
      * @return array<string, string>

@@ -107,9 +107,10 @@ final class AnonymousCreationTest extends AnonymousFixtures
         $token = $data['token'];
         self::assertIsString($token);
         self::assertTrue(CapabilityToken::isCapabilityToken($token));
-        $conversation = $data['conversation'];
-        self::assertIsArray($conversation, 'The conversation is embedded, not an IRI.');
-        $id = (string) $conversation['id'];
+        self::assertIsArray($data['conversation'], 'The conversation is embedded, not an IRI.');
+        self::assertPublicOnly($data['conversation']);
+        $id = (string) $data['conversation']['id'];
+        $conversation = self::adminView($client, $id);
         self::assertTrue($conversation['anonymous']);
         self::assertSame(Conversation::ANONYMOUS_OWNER_PREFIX.$id, $conversation['ownerSubject']);
         self::assertSame('active', $conversation['status']);
@@ -159,7 +160,8 @@ final class AnonymousCreationTest extends AnonymousFixtures
         $response = self::create($client, self::randomAddress());
 
         self::assertSame(201, $response->getStatusCode(), $response->getContent(false));
-        $conversation = $response->toArray()['conversation'];
+        self::assertPublicOnly($response->toArray()['conversation']);
+        $conversation = self::adminView($client, (string) $response->toArray()['conversation']['id']);
         self::assertSame('ollama', $conversation['provider']);
         self::assertSame($entry->iri(), $conversation['model']);
         self::assertSame(FakeProviderFactory::OLLAMA_MODEL, $conversation['modelName']);
@@ -354,8 +356,9 @@ final class AnonymousCreationTest extends AnonymousFixtures
 
         self::assertSame(201, $response->getStatusCode(), $response->getContent(false));
         $data = $response->toArray();
-        $conversation = $data['conversation'];
-        $id = (string) $conversation['id'];
+        self::assertPublicOnly($data['conversation']);
+        $id = (string) $data['conversation']['id'];
+        $conversation = self::adminView($client, $id);
         self::assertTrue($conversation['anonymous']);
         self::assertSame($version['@id'], $conversation['agentVersion']);
         self::assertSame('anthropic', $conversation['provider']);
@@ -368,10 +371,10 @@ final class AnonymousCreationTest extends AnonymousFixtures
         self::assertSame('en', $conversation['language']);
         self::assertSame(3, $conversation['maxUserTurns']);
 
-        // Variables are an item field: empty, read with the token.
+        // Variables are internal: empty, and hidden from the token holder.
         $item = $client->request('GET', '/api/conversations/'.$id, ['headers' => self::tokenHeaders($data['token'])]);
         self::assertResponseStatusCodeSame(200);
-        self::assertSame([], $item->toArray()['variables']);
+        self::assertArrayNotHasKey('variables', $item->toArray());
         self::assertSame([], json_decode((string) self::row($id)['variables'], true));
     }
 
@@ -495,7 +498,8 @@ final class AnonymousCreationTest extends AnonymousFixtures
         $response = $client->request('GET', '/api/conversations/'.$id, ['headers' => self::tokenHeaders($data['token'])]);
 
         self::assertResponseStatusCodeSame(200);
-        self::assertSame(Conversation::ANONYMOUS_OWNER_PREFIX.$id, $response->toArray()['ownerSubject']);
+        self::assertSame($id, (string) $response->toArray()['id']);
+        self::assertPublicOnly($response->toArray());
     }
 
     // --- Shared helpers ----------------------------------------------------

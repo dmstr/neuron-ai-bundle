@@ -14,6 +14,7 @@ use Dmstr\NeuronAiBundle\Agent\TurnConfiguration;
 use Dmstr\NeuronAiBundle\Agent\VersionTurnMapper;
 use Dmstr\NeuronAiBundle\Anonymous\AnonymousAccessPolicy;
 use Dmstr\NeuronAiBundle\Anonymous\AnonymousAccessPolicyInterface;
+use Dmstr\NeuronAiBundle\Anonymous\AnonymousCreationRateLimiter;
 use Dmstr\NeuronAiBundle\Anonymous\ConversationCloser;
 use Dmstr\NeuronAiBundle\Anonymous\ConversationLimitException;
 use Dmstr\NeuronAiBundle\Conversation\Gate\TurnGates;
@@ -108,9 +109,10 @@ final class StreamingTurnService
         ?int $maxToolCallsDefault = null,
         ?VersionTurnMapper $versionTurnMapper = null,
         private readonly ?TurnGates $gates = null,
+        ?AnonymousCreationRateLimiter $publicCallRateLimiter = null,
     ) {
         $this->logger = $logger ?? new NullLogger();
-        $this->persistence = new TurnPersistence($entityManager, $connection, $eventStore, $closer, $clock, $anonymousPolicy, $limitResolver, $limitDefaults, $maxToolCallsDefault, $versionTurnMapper);
+        $this->persistence = new TurnPersistence($entityManager, $connection, $eventStore, $closer, $clock, $anonymousPolicy, $limitResolver, $limitDefaults, $maxToolCallsDefault, $versionTurnMapper, $publicCallRateLimiter);
     }
 
     /**

@@ -4,6 +4,19 @@
 
 All notable changes to this bundle. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/) and come from the Git tags.
 
+## [Unreleased]
+
+### Added
+
+- Public agents: an agent with `publicAccess` can be chatted with by its slug without credentials. `POST /public/agents/{slug}/conversations` (optional body `{"language": "<tag>"}`, one of the agent's languages) starts an anonymous conversation and returns its capability token and a read-only `share` id; turns and the stream use the existing anonymous routes. RAG collections of the agent version work in public conversations; its MCP tools only when the agent also has `publicMcpTools` on, and never those of a restricted connection (`restricted: true` or `auth_type: client_credentials`), which are left out with a warning. Not public, disabled or unknown: 404.
+- One call limit per client address and public agent (new conversations plus turns, sliding hour, 429 with `Retry-After`): `publicCallsPerAddressAndHour` on the agent, the global anonymous setting as default. The migration `Version20261202120000` adds `public_access`, `public_calls_per_address_and_hour` and `public_mcp_tools` to the agents (both switches off for existing agents).
+- `GET /public/shares/{share}`: the latest complete answer of a public conversation (`language`, `answer.content`, `answer.structured`), optionally filtered by `?kind=` on `structured.kind`; counts on the call limit. Share ids are HMAC-signed with `dmstr_neuron_ai.anonymous.address_hash_key`, nothing is stored.
+
+### Changed
+
+- Capability-token callers see public fields only: messages without provider, model, usage, tool input and results, errors and response schema, sources reduced to the keys of the public stream, and no reasoning or tool-call messages; conversations without provider, model, collections, MCP connections, agent version, owner, token usage and connection. The anonymous and public start responses use the same reduced conversation. A client that read these fields from an anonymous conversation gets them no longer.
+- The stream of every anonymous conversation, not only of a public one, carries only the events a visitor needs, through an allowlist: `reasoning`, `tool_call`, `tool_result` and any type a later version adds are dropped; `done` has no provider, model, connection or usage; `terminal_tool`, `rule`, `limit` and `turn_limit` keep the answer or reason but not the tool name, call id, rule name, match or tool-call counts; every listed type keeps only its documented keys; `error` has a generic message. The stored events stay complete.
+
 ## [0.3.1] - 2026-12-02
 
 No action is needed on upgrade.

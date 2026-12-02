@@ -16,6 +16,7 @@ use Dmstr\NeuronAiBundle\Conversation\ConversationReferences;
 use ApiPlatform\Validator\Exception\ValidationException;
 use Dmstr\NeuronAiBundle\Conversation\ConversationStatus;
 use Dmstr\NeuronAiBundle\Conversation\ProviderSelection;
+use Dmstr\NeuronAiBundle\Entity\Agent;
 use Dmstr\NeuronAiBundle\Entity\Conversation;
 use Dmstr\NeuronAiBundle\Knowledge\KnowledgeBaseUnavailableException;
 use Doctrine\ORM\EntityManagerInterface;
@@ -24,6 +25,7 @@ use Psr\Log\NullLogger;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException;
 use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
 use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
@@ -91,6 +93,7 @@ final class AnonymousConversationCreator
      * @param VersionTurnMapper|null              $turnMapper    required for a release with `agent` (null throws a \LogicException there)
      * @param LimitResolver|null                  $limitResolver null uses a new one
      * @param AgentLimitDefaultsInterface|null    $limitDefaults the settings step of the limits; null skips it
+     * @param AnonymousCreationRateLimiter|null   $publicCallRateLimiter calls to a public agent per address (shared with the turn gate); null counts nothing
      */
     public function __construct(
         private readonly ?AnonymousAccessPolicyInterface $policy,
@@ -107,6 +110,8 @@ final class AnonymousConversationCreator
         ?VersionTurnMapper $turnMapper = null,
         ?LimitResolver $limitResolver = null,
         ?AgentLimitDefaultsInterface $limitDefaults = null,
+        private readonly ?AnonymousCreationRateLimiter $publicCallRateLimiter = null,
+        private readonly ?ShareToken $shareToken = null,
     ) {
         $this->logger = $logger ?? new NullLogger();
         $this->pinner = null !== $turnMapper ? new AgentVersionPinner($turnMapper, $limitResolver ?? new LimitResolver(), $limitDefaults) : null;
@@ -139,6 +144,72 @@ final class AnonymousConversationCreator
         $conversation = new Conversation();
         $this->applyRelease($conversation, $policy);
 
+        return $this->store($conversation, $addressHash);
+    }
+
+    /**
+     * Creates an anonymous conversation with the current published version
+     * of a public agent (`POST /public/agents/{slug}/conversations`), origin
+     * {@see Conversation::ORIGIN_PUBLIC}. Unlike {@see self::create()} the
+     * version may have MCP tools (offered by the turns only with the agent's
+     * `publicMcpTools` and never from a restricted connection, see
+     * {@see \Dmstr\NeuronAiBundle\Conversation\TurnPersistence::offersMcpTools()}),
+     * and the agent's own call limit overrides
+     * that of the policy ({@see AnonymousAccessPolicy::forPublicAgent()}).
+     * A start counts as one call per agent and address, in the same window
+     * as the questions.
+     *
+     * @throws NotFoundHttpException            for an unknown, disabled, non-public or unpublished agent (nothing is stored)
+     * @throws BadRequestHttpException          without a client address
+     * @throws TooManyRequestsHttpException     when the address used up its calls to this agent
+     * @throws ServiceUnavailableHttpException  when no policy is configured or the version does not resolve
+     */
+    public function createForPublicAgent(string $slug, ?string $clientAddress, ?string $language = null): AnonymousConversationResult
+    {
+        if (null === $this->agentResolver || null === $this->pinner) {
+            throw new \LogicException(\sprintf('%s needs a %s and a %s to create public agent conversations.', self::class, AgentReferenceResolver::class, VersionTurnMapper::class));
+        }
+
+        // Only a slug: a UUID would reveal nothing, but the URL names the slug.
+        $agent = 1 === preg_match(Agent::SLUG_PATTERN, $slug) ? $this->agentResolver->find($slug) : null;
+        $version = $agent?->getCurrentVersion();
+        if (null === $agent || null === $version || !$agent->isEnabled() || !$agent->isPublicAccess() || $agent->getSlug() !== $slug) {
+            throw new NotFoundHttpException(\sprintf('No public agent "%s".', $slug));
+        }
+
+        $policy = $this->policy?->current() ?? throw new ServiceUnavailableHttpException(null, 'Anonymous conversations are not configured.');
+        $policy = $policy->forPublicAgent($agent);
+
+        if (null === $clientAddress || '' === trim($clientAddress)) {
+            throw new BadRequestHttpException('The client address of the request is unknown.');
+        }
+
+        $addressHash = $this->addressHasher->hash($clientAddress);
+        if (null !== $this->publicCallRateLimiter && null !== $policy->publicCallsPerAddressAndHour) {
+            $this->publicCallRateLimiter->consume($agent->getId().':'.$addressHash, $policy->publicCallsPerAddressAndHour);
+        }
+
+        $conversation = new Conversation();
+        try {
+            $this->pinner->pin($conversation, $version, [], $language);
+        } catch (KnowledgeBaseUnavailableException $e) {
+            throw $this->knowledgeBaseMissing('agent', $e);
+        } catch (UnprocessableEntityHttpException $e) {
+            throw $e;
+        } catch (HttpException $e) {
+            throw $this->invalidRelease('agent', $e);
+        }
+        $conversation->setOrigin(Conversation::ORIGIN_PUBLIC);
+
+        return $this->store($conversation, $addressHash, $this->shareToken?->create((string) $conversation->getId()));
+    }
+
+    /**
+     * Token, owner and address of a new anonymous conversation, stored under
+     * the system actor `anon:<id>`.
+     */
+    private function store(Conversation $conversation, string $addressHash, ?string $share = null): AnonymousConversationResult
+    {
         $token = $this->capabilityToken->generate();
         $owner = Conversation::anonymousOwnerSubjectFor($conversation->getId());
         $conversation
@@ -154,7 +225,7 @@ final class AnonymousConversationCreator
             $this->entityManager->flush();
         });
 
-        return new AnonymousConversationResult($conversation, $token);
+        return new AnonymousConversationResult($conversation, $token, $share);
     }
 
     /**

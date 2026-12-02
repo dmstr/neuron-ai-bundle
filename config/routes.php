@@ -18,6 +18,7 @@ declare(strict_types=1);
 use Dmstr\NeuronAiBundle\Controller\ConversationStreamController;
 use Dmstr\NeuronAiBundle\Controller\EvalQuestionExecuteController;
 use Dmstr\NeuronAiBundle\Controller\OpenAiChatController;
+use Dmstr\NeuronAiBundle\Controller\PublicShareController;
 use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
 use Symfony\Component\Routing\Requirement\Requirement;
 
@@ -42,6 +43,14 @@ return static function (RoutingConfigurator $routes): void {
         ->controller([EvalQuestionExecuteController::class, 'execute'])
         ->methods(['POST'])
         ->requirements(['id' => Requirement::UUID])
+        ->defaults(['_format' => 'json']);
+
+    // Read-only report of a public conversation by its share id (no
+    // credentials).
+    $routes->add('dmstr_neuron_ai_public_share', '/public/shares/{share}')
+        ->controller([PublicShareController::class, 'report'])
+        ->methods(['GET'])
+        ->requirements(['share' => 'sh_[0-9a-f-]{36}\\.[A-Za-z0-9_-]{43}'])
         ->defaults(['_format' => 'json']);
 
     // OpenAI-compatible chat API of the published agents.

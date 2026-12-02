@@ -14,6 +14,7 @@ use ApiPlatform\Metadata\ApiResource;
 use ApiPlatform\Metadata\Delete;
 use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\GetCollection;
+use ApiPlatform\Metadata\Link;
 use ApiPlatform\Metadata\Post;
 use ApiPlatform\OpenApi\Model\Operation as OpenApiOperation;
 use ApiPlatform\OpenApi\Model\Response as OpenApiResponse;
@@ -26,6 +27,7 @@ use Dmstr\NeuronAiBundle\OpenApi\OpenApiTag;
 use Dmstr\NeuronAiBundle\Provider\ProviderType;
 use Dmstr\NeuronAiBundle\Security\ConversationSecurity;
 use Dmstr\NeuronAiBundle\State\AnonymousConversationCreateProcessor;
+use Dmstr\NeuronAiBundle\State\PublicAgentConversationCreateProcessor;
 use Dmstr\NeuronAiBundle\State\ConversationCancelProcessor;
 use Dmstr\NeuronAiBundle\State\ConversationCreateProcessor;
 use Dmstr\NeuronAiBundle\State\ConversationReplayProcessor;
@@ -170,7 +172,7 @@ use Symfony\Component\Validator\Constraints as Assert;
                 summary: 'Creates an anonymous conversation (public).',
                 description: 'Public endpoint without credentials. Creates a conversation with the provider connection, model, collections and MCP connections the operator released for anonymous visitors, or, when the operator released an agent, with the agent\'s current published version (instructions, provider connection, model, collections, MCP tools including terminal tools, limits, pre-answer rules and their templates, the output templates `frame`, `limitReason`, `turnLimitReason` and `forcedCloseFallback`; default language, no start parameters), which the conversation is pinned to; the body must be `{}`, any configuration in it is rejected with 422. Returns the conversation and its capability token `anon_…`, which is shown only in this response: send it as `Authorization: Bearer <token>` to read the conversation and its messages, run turns and delete it. Limits: creations per client address and hour (429 with `Retry-After`, 403 when anonymous creation is disabled), turns and tokens per conversation and a retention period, after which the conversation is closed (turns answer 422 with a `code`). 503 while the release does not resolve, also for a released agent that is unknown, disabled, unpublished or refers to something deleted.',
             ),
-            normalizationContext: ['groups' => [AnonymousConversationResult::GROUP_READ, self::GROUP_READ]],
+            normalizationContext: ['groups' => [AnonymousConversationResult::GROUP_READ, self::GROUP_PUBLIC]],
             input: false,
             output: AnonymousConversationResult::class,
             read: false,
@@ -178,6 +180,25 @@ use Symfony\Component\Validator\Constraints as Assert;
             validate: false,
             name: self::OPERATION_ANONYMOUS,
             processor: AnonymousConversationCreateProcessor::class,
+        ),
+        new Post(
+            uriTemplate: '/public/agents/{slug}/conversations',
+            uriVariables: [PublicAgentConversationCreateProcessor::URI_VARIABLE => new Link(fromClass: Agent::class, identifiers: ['slug'])],
+            status: 201,
+            description: 'Creates a conversation for a visitor without an account with an agent the operator switched to public.',
+            openapi: new OpenApiOperation(
+                tags: [OpenApiTag::CHAT],
+                summary: 'Creates a conversation with a public agent (public).',
+                description: 'Public endpoint without credentials. Creates an anonymous conversation (`origin` `public`) pinned to the current published version of the agent with this slug, including its collections; its MCP tools only when the agent has `publicMcpTools` on, and never those of a restricted connection. Answers 404 and stores nothing when the agent is unknown, disabled, unpublished or not public. Optional body `{"language": "de"}`: one of the agent\'s `languages` (422 otherwise); without it the agent\'s default language applies. Returns the conversation, its capability token `anon_…`, shown only in this response (send it as `Authorization: Bearer <token>` to stream turns via `POST /conversations/{id}/stream`, read and delete the conversation), and a read-only `share` id for `GET /public/shares/{share}`. The stream of a public conversation carries no reasoning, tool events or retrieval internals. Limits: calls (starts and questions) per client address and hour, the agent\'s own value else the anonymous default (429 with `Retry-After`), turns and tokens per conversation, and the global retention.',
+            ),
+            normalizationContext: ['groups' => [AnonymousConversationResult::GROUP_READ, self::GROUP_PUBLIC]],
+            input: false,
+            output: AnonymousConversationResult::class,
+            read: false,
+            deserialize: false,
+            validate: false,
+            name: self::OPERATION_PUBLIC_AGENT,
+            processor: PublicAgentConversationCreateProcessor::class,
         ),
         new Get(
             normalizationContext: ['groups' => [self::GROUP_READ, self::GROUP_ITEM]],
@@ -272,12 +293,20 @@ class Conversation
     public const string OPERATION_TURN = 'conversation_turn';
     public const string OPERATION_CANCEL = 'conversation_cancel';
     public const string OPERATION_ANONYMOUS = 'conversation_anonymous';
+
+    public const string OPERATION_PUBLIC_AGENT = 'conversation_public_agent';
     /** `POST /conversations/{id}/replay`; its body schema is `Conversation/replay.input.json`. */
     public const string OPERATION_REPLAY = 'conversation_replay';
 
     public const string GROUP_READ = 'conversation:read';
     public const string GROUP_WRITE = 'conversation:write';
     public const string GROUP_ITEM = 'conversation:item';
+    /**
+     * What a visitor with a capability token sees of the conversation: no
+     * provider, model, collections, MCP connections, agent version, owner,
+     * token usage or connection ({@see \Dmstr\NeuronAiBundle\Serializer\AnonymousContextBuilder}).
+     */
+    public const string GROUP_PUBLIC = 'conversation:public';
     /** Added for holders of `neuronai:conversation:read_any` (address hash). */
     public const string GROUP_ADMIN = 'conversation:admin';
 
@@ -300,6 +329,12 @@ class Conversation
     public const string ORIGIN_REPLAY = 'replay';
 
     /**
+     * `origin` of an anonymous conversation created through
+     * `POST /public/agents/{slug}/conversations` with a public agent.
+     */
+    public const string ORIGIN_PUBLIC = 'public';
+
+    /**
      * Origins `neuronai:conversation:read_eval` covers: holders read these
      * conversations of every owner and list them with `?origin=<origin>`.
      */
@@ -309,7 +344,7 @@ class Conversation
 
     #[ORM\Id]
     #[ORM\Column(type: 'uuid')]
-    #[Groups([self::GROUP_READ])]
+    #[Groups([self::GROUP_READ, self::GROUP_PUBLIC])]
     private Uuid $id;
 
     /** User identifier (Keycloak subject) of the owner; set by the create processor. */
@@ -321,13 +356,13 @@ class Conversation
     /** Set from the first user message on the first turn when empty. */
     #[ORM\Column(type: Types::STRING, length: self::MAX_TITLE_LENGTH, nullable: true)]
     #[Assert\Length(max: self::MAX_TITLE_LENGTH)]
-    #[Groups([self::GROUP_READ, self::GROUP_WRITE])]
+    #[Groups([self::GROUP_READ, self::GROUP_WRITE, self::GROUP_PUBLIC])]
     private ?string $title = null;
 
     /** One of {@see ConversationStatus::all()}. */
     #[ORM\Column(type: Types::STRING, length: 20)]
     #[ApiProperty(writable: false)]
-    #[Groups([self::GROUP_READ])]
+    #[Groups([self::GROUP_READ, self::GROUP_PUBLIC])]
     #[Gedmo\Versioned]
     private string $status = ConversationStatus::ACTIVE;
 
@@ -484,7 +519,7 @@ class Conversation
     #[ORM\Column(name: 'max_user_turns', type: Types::INTEGER, nullable: true)]
     #[Assert\Positive]
     #[ApiProperty(description: 'The maximum number of user turns the conversation accepts; null = unlimited. Fixed at creation. The last allowed turn is answered under a forced close and closes the conversation with `closeReason` `user_turn_limit`. With `agent`, the value may only lower the limit of the agent version or the settings default (clamped silently; the representation shows the effective limit).')]
-    #[Groups([self::GROUP_READ, self::GROUP_WRITE])]
+    #[Groups([self::GROUP_READ, self::GROUP_WRITE, self::GROUP_PUBLIC])]
     private ?int $maxUserTurns = null;
 
     /**
@@ -496,7 +531,7 @@ class Conversation
     #[ORM\Column(type: Types::STRING, length: 16, nullable: true)]
     #[Assert\Length(max: 16)]
     #[ApiProperty(description: 'Language tag, e.g. `de` or `en-GB`. With `agent`: must be one of the agent version\'s `languages` (422 otherwise); omitted means the version\'s `defaultLanguage`, and the effective tag is stored. The turns use the instructions of this language. Without an agent it is stored as given and has no effect.')]
-    #[Groups([self::GROUP_READ, self::GROUP_WRITE])]
+    #[Groups([self::GROUP_READ, self::GROUP_WRITE, self::GROUP_PUBLIC])]
     private ?string $language = null;
 
     /**
@@ -529,16 +564,16 @@ class Conversation
      */
     #[ORM\Column(type: Types::STRING, length: 20, nullable: true)]
     #[ApiProperty(
-        description: 'Where the conversation comes from: `eval` for a conversation of an evaluation run, `replay` for the conversation a conversation replay created (`POST /conversations/{id}/replay`; its record is `GET /conversations/{id}/replay_run`), null for an ordinary conversation. Read-only. Lists hide conversations with an origin unless the request filters on it (`?origin=eval`, `?origin=replay`).',
+        description: 'Where the conversation comes from: `eval` for a conversation of an evaluation run, `replay` for the conversation a conversation replay created (`POST /conversations/{id}/replay`; its record is `GET /conversations/{id}/replay_run`), `public` for an anonymous conversation with a public agent (`POST /public/agents/{slug}/conversations`), null for an ordinary conversation. Read-only. Lists hide conversations with an origin unless the request filters on it (`?origin=eval`, `?origin=replay`).',
         writable: false,
     )]
-    #[Groups([self::GROUP_READ])]
+    #[Groups([self::GROUP_READ, self::GROUP_PUBLIC])]
     private ?string $origin = null;
 
     /** Created through the public anonymous endpoint, owned by `anon:<id>`. */
     #[ORM\Column(type: Types::BOOLEAN, options: ['default' => false])]
     #[ApiProperty(writable: false)]
-    #[Groups([self::GROUP_READ])]
+    #[Groups([self::GROUP_READ, self::GROUP_PUBLIC])]
     private bool $anonymous = false;
 
     /**
@@ -564,7 +599,7 @@ class Conversation
      */
     #[ORM\Column(type: Types::INTEGER, options: ['default' => 0])]
     #[ApiProperty(writable: false)]
-    #[Groups([self::GROUP_READ])]
+    #[Groups([self::GROUP_READ, self::GROUP_PUBLIC])]
     private int $turnCount = 0;
 
     /** Tokens used by all turns: input plus output tokens of every provider response. */
@@ -576,14 +611,14 @@ class Conversation
     /** When the conversation was closed; null while it is not closed. */
     #[ORM\Column(type: Types::DATETIMETZ_IMMUTABLE, nullable: true)]
     #[ApiProperty(writable: false)]
-    #[Groups([self::GROUP_READ])]
+    #[Groups([self::GROUP_READ, self::GROUP_PUBLIC])]
     #[Gedmo\Versioned]
     private ?\DateTimeImmutable $closedAt = null;
 
     /** Why it was closed: `turn_limit`, `token_limit`, `retention` or `user_turn_limit`. */
     #[ORM\Column(type: Types::STRING, length: 20, nullable: true)]
     #[ApiProperty(writable: false)]
-    #[Groups([self::GROUP_READ])]
+    #[Groups([self::GROUP_READ, self::GROUP_PUBLIC])]
     #[Gedmo\Versioned]
     private ?string $closeReason = null;
 
@@ -602,11 +637,11 @@ class Conversation
     private ?\DateTimeImmutable $cancelRequestedAt = null;
 
     #[ORM\Column(type: Types::DATETIMETZ_IMMUTABLE)]
-    #[Groups([self::GROUP_READ])]
+    #[Groups([self::GROUP_READ, self::GROUP_PUBLIC])]
     private \DateTimeImmutable $createdAt;
 
     #[ORM\Column(type: Types::DATETIMETZ_IMMUTABLE)]
-    #[Groups([self::GROUP_READ])]
+    #[Groups([self::GROUP_READ, self::GROUP_PUBLIC])]
     private \DateTimeImmutable $updatedAt;
 
     /**
@@ -614,7 +649,7 @@ class Conversation
      * by {@see ConversationRunningProvider}, null elsewhere.
      */
     #[ApiProperty(writable: false)]
-    #[Groups([self::GROUP_ITEM])]
+    #[Groups([self::GROUP_ITEM, self::GROUP_PUBLIC])]
     private ?bool $running = null;
 
     public function __construct()
@@ -949,6 +984,15 @@ class Conversation
     public function isEvaluationOrigin(): bool
     {
         return \in_array($this->origin, self::EVALUATION_ORIGINS, true);
+    }
+
+    /**
+     * Whether this anonymous conversation was created with a public agent
+     * ({@see self::ORIGIN_PUBLIC}).
+     */
+    public function isPublicOrigin(): bool
+    {
+        return $this->anonymous && self::ORIGIN_PUBLIC === $this->origin;
     }
 
     public function setOrigin(?string $origin): self

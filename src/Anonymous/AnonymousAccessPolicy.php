@@ -6,6 +6,8 @@ declare(strict_types=1);
 
 namespace Dmstr\NeuronAiBundle\Anonymous;
 
+use Dmstr\NeuronAiBundle\Entity\Agent;
+
 /**
  * Release values and limits of anonymous conversations at one point in time
  * (see {@see AnonymousAccessPolicyInterface}).
@@ -28,7 +30,15 @@ namespace Dmstr\NeuronAiBundle\Anonymous;
  *    the agent whose current published version anonymous conversations are
  *    pinned to; when set, the version's collections and MCP tools replace
  *    `collections` and `mcpConnections`, and its model replaces `model`.
- *    Null: no agent.
+ *    Null: no agent;
+ *  - `publicCallsPerAddressAndHour`: calls (new chats plus questions) per
+ *    client address and public agent within a sliding hour; null means no
+ *    such limit.
+ *
+ * A public agent ({@see Agent::isPublicAccess()}) overrides only the call
+ * limit per address with its own value where it sets one
+ * ({@see self::forPublicAgent()}); the limits per conversation, retention
+ * and deletion stay global.
  */
 final readonly class AnonymousAccessPolicy
 {
@@ -37,6 +47,7 @@ final readonly class AnonymousAccessPolicy
      * @param list<string> $mcpConnections
      * @param string|null  $model          model reference (IRI or UUID of a catalogue entry); null: not configured
      * @param string|null  $agent          reference (IRI, UUID or slug) of the agent whose current version anonymous conversations are pinned to
+     * @param int|null     $publicCallsPerAddressAndHour calls to a public agent per client address and hour; null: no limit
      *
      * @throws \InvalidArgumentException for a value outside its range
      */
@@ -50,12 +61,36 @@ final readonly class AnonymousAccessPolicy
         public int $maxTokensPerConversation,
         public int $deletionDelayDays,
         public ?string $agent = null,
+        public ?int $publicCallsPerAddressAndHour = null,
     ) {
         self::assertAtLeast('retentionDays', $retentionDays, 1);
         self::assertAtLeast('creationsPerAddressAndHour', $creationsPerAddressAndHour, 0);
         self::assertAtLeast('maxTurnsPerConversation', $maxTurnsPerConversation, 1);
         self::assertAtLeast('maxTokensPerConversation', $maxTokensPerConversation, 1);
         self::assertAtLeast('deletionDelayDays', $deletionDelayDays, 0);
+        if (null !== $publicCallsPerAddressAndHour) {
+            self::assertAtLeast('publicCallsPerAddressAndHour', $publicCallsPerAddressAndHour, 1);
+        }
+    }
+
+    /**
+     * The policy of conversations with the public agent $agent: its own
+     * call limit where it sets one, these values otherwise.
+     */
+    public function forPublicAgent(Agent $agent): self
+    {
+        return new self(
+            $this->collections,
+            $this->mcpConnections,
+            $this->model,
+            $this->retentionDays,
+            $this->creationsPerAddressAndHour,
+            $this->maxTurnsPerConversation,
+            $this->maxTokensPerConversation,
+            $this->deletionDelayDays,
+            $this->agent,
+            $agent->getPublicCallsPerAddressAndHour() ?? $this->publicCallsPerAddressAndHour,
+        );
     }
 
     /**
