@@ -50,6 +50,14 @@ final class AnonymousExposureTest extends TestCase
         self::assertSame($groups, $this->contextGroups($this->anon(), $groups, false));
     }
 
+    public function testOtherResourcesKeepTheirGroupsForVisitors(): void
+    {
+        // Error responses, feedback and limit codes must stay intact.
+        $groups = ['feedback:read'];
+
+        self::assertSame($groups, $this->contextGroups($this->anon(), $groups, resourceClass: \stdClass::class));
+    }
+
     public function testPublicGroupsHideInternals(): void
     {
         $metadata = new ClassMetadataFactory(new AttributeLoader());
@@ -98,10 +106,10 @@ final class AnonymousExposureTest extends TestCase
      *
      * @return list<string>
      */
-    private function contextGroups(UserInterface $user, array $groups, bool $normalization = true): array
+    private function contextGroups(UserInterface $user, array $groups, bool $normalization = true, string $resourceClass = Conversation::class): array
     {
         $inner = $this->createStub(SerializerContextBuilderInterface::class);
-        $inner->method('createFromRequest')->willReturn(['groups' => $groups, 'resource_class' => Conversation::class]);
+        $inner->method('createFromRequest')->willReturn(['groups' => $groups, 'resource_class' => $resourceClass]);
 
         return new AnonymousContextBuilder($inner, $this->tokens($user))
             ->createFromRequest(new Request(), $normalization)['groups'];

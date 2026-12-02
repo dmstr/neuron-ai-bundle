@@ -71,7 +71,7 @@ final class TokenAccessTest extends ApiTestCase
         self::assertResponseStatusCodeSame(200);
         $data = $item->toArray();
         self::assertTrue($data['anonymous']);
-        self::assertSame(self::ownerSubject($a), $data['ownerSubject']);
+        self::assertArrayNotHasKey('ownerSubject', $data);
         self::assertArrayNotHasKey('addressHash', $data);
         self::assertArrayNotHasKey('tokenHash', $data);
         self::assertTokenAbsent($item);

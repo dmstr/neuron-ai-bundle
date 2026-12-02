@@ -346,7 +346,8 @@ final class AnonymousLimitsTest extends ApiTestCase
         $response = AnonymousFixtures::create($this->client, AnonymousFixtures::randomAddress());
         self::assertSame(201, $response->getStatusCode(), $response->getContent(false));
         $data = $response->toArray();
-        self::assertSame($published->toArray()['@id'], $data['conversation']['agentVersion']);
+        AnonymousFixtures::assertPublicOnly($data['conversation']);
+        self::assertSame($published->toArray()['@id'], AnonymousFixtures::adminView($this->client, (string) $data['conversation']['id'])['agentVersion']);
 
         return [(string) $data['conversation']['id'], (string) $data['token']];
     }

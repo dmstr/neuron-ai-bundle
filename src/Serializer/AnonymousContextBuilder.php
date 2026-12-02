@@ -20,12 +20,16 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
  * {@see Message::GROUP_PUBLIC} (no provider, model, usage, tool input or
  * results, errors or raw sources), conversations with
  * {@see Conversation::GROUP_PUBLIC} (no model, collections, MCP connections,
- * agent version, owner or token usage). Any other group is dropped. Which
+ * agent version, owner or token usage). Any other group of these resources
+ * is dropped; other resources (errors, feedback) are not changed. Which
  * messages a visitor sees at all is limited by
  * {@see \Dmstr\NeuronAiBundle\Doctrine\AnonymousMessageExtension}.
  */
 final class AnonymousContextBuilder implements SerializerContextBuilderInterface
 {
+    /** Only these resources are reduced; errors, feedback and others stay as they are. */
+    private const array RESOURCE_CLASSES = [Conversation::class, Message::class, AnonymousConversationResult::class];
+
     private const array PUBLIC_GROUPS = [
         Message::GROUP_READ => Message::GROUP_PUBLIC,
         Message::GROUP_PUBLIC => Message::GROUP_PUBLIC,
@@ -45,7 +49,9 @@ final class AnonymousContextBuilder implements SerializerContextBuilderInterface
     {
         $context = $this->decorated->createFromRequest($request, $normalization, $extractedAttributes);
 
-        if ($normalization && $this->tokenStorage->getToken()?->getUser() instanceof AnonymousConversationUser) {
+        if ($normalization
+            && \in_array($context['resource_class'] ?? null, self::RESOURCE_CLASSES, true)
+            && $this->tokenStorage->getToken()?->getUser() instanceof AnonymousConversationUser) {
             $groups = [];
             foreach ((array) ($context['groups'] ?? []) as $group) {
                 if (\is_string($group) && isset(self::PUBLIC_GROUPS[$group])) {
