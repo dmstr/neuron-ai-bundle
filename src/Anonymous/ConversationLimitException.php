@@ -32,8 +32,9 @@ use Symfony\Component\WebLink\Link;
  * An API Platform error resource modelled on the core
  * `ValidationException`: the exception itself is serialized (`type`,
  * `title`, `detail`, `status`, `code`), not converted into the generic
- * `Error`. It lives in an API Platform mapping path of the bundle, which is
- * what makes it a resource class.
+ * `Error`. It lives in an API Platform resource class directory of the bundle
+ * (`DependencyInjection\ResourceClassDirectoriesPass`), which is what makes
+ * it a resource class.
  */
 #[ErrorResource(
     uriTemplate: '/conversation_errors/{id}',
