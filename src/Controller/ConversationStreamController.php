@@ -59,9 +59,10 @@ use Symfony\Component\Uid\Uuid;
  * built from the entity manager unless one is injected, so the service
  * definition needs no extra argument.
  *
- * A public conversation ({@see Conversation::isPublicOrigin()}) streams
- * through {@see PublicStreamSink}: no reasoning, tool events or retrieval
- * internals.
+ * An anonymous conversation ({@see Conversation::isAnonymous()}, public
+ * agent conversations included) streams through {@see PublicStreamSink}:
+ * no reasoning, tool events or retrieval internals, like the REST
+ * responses to a capability token.
  *
  * These are plain Symfony routes (bundle `config/routes.php`), not API
  * Platform operations: they do not appear in the OpenAPI document.
@@ -124,7 +125,7 @@ final class ConversationStreamController
             return $this->limitProblem($e);
         }
 
-        $public = $conversation->isPublicOrigin();
+        $public = $conversation->isAnonymous();
 
         return new StreamedResponse(static function () use ($turn, $public): void {
             ignore_user_abort(true);
@@ -151,7 +152,7 @@ final class ConversationStreamController
         }
 
         $resumer = $this->resumer;
-        $public = $conversation->isPublicOrigin();
+        $public = $conversation->isAnonymous();
 
         return new StreamedResponse(static function () use ($resumer, $conversation, $lastEventId, $public): void {
             ignore_user_abort(true);
@@ -161,7 +162,7 @@ final class ConversationStreamController
     }
 
     /**
-     * The SSE writer of a response; a public conversation gets only the
+     * The SSE writer of a response; an anonymous conversation gets only the
      * visitor-safe events ({@see PublicStreamSink}).
      */
     private static function writer(bool $public): StreamEventSinkInterface

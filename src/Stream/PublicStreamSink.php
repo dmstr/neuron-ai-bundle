@@ -7,25 +7,45 @@ declare(strict_types=1);
 namespace Dmstr\NeuronAiBundle\Stream;
 
 /**
- * The stream of a public conversation ({@see \Dmstr\NeuronAiBundle\Entity\Conversation::isPublicOrigin()}):
- * only what a visitor needs. Wraps the SSE writer, so the stored events stay
- * complete for operators.
+ * The stream of an anonymous conversation
+ * ({@see \Dmstr\NeuronAiBundle\Entity\Conversation::isAnonymous()}, public
+ * agent conversations included): only what a visitor needs. Wraps the SSE
+ * writer, so the stored events stay complete for operators.
  *
- * - `reasoning`, `tool_call` and `tool_result` are dropped;
+ * An allowlist: {@see self::KEYS} names the event types a visitor gets and,
+ * per type, the payload keys that stay (null: the whole payload). Every
+ * other type is dropped, including `reasoning`, `tool_call`, `tool_result`
+ * and any type a later version adds, so a new event never reaches visitors
+ * before it is listed here.
+ *
  * - `sources` keeps per item only {@see self::SOURCE_KEYS} (no scores,
  *   chunk content, collection or document ids, file names);
- * - `done` keeps only {@see self::DONE_KEYS} (no provider, model,
- *   connection or usage);
- * - `error` gets a generic message instead of the stored error text;
- * - every other event is passed on unchanged.
+ * - `done` keeps no provider, model, connection or usage;
+ * - `terminal_tool` keeps the answer, not the tool's name, call id or
+ *   schema errors; `rule` keeps the rendered answer, not the rule's name,
+ *   position, match or template; `limit` and `turn_limit` keep the reason,
+ *   not the tool-call counts or the forcing mode; `gate` keeps the refusal
+ *   text, not which gate refused;
+ * - `error` gets a generic message instead of the stored error text.
  */
 final class PublicStreamSink implements StreamEventSinkInterface
 {
-    public const array DROPPED = [StreamEvent::REASONING, StreamEvent::TOOL_CALL, StreamEvent::TOOL_RESULT];
+    /** @var array<string, list<string>|null> event type => payload keys a visitor gets (null: all) */
+    public const array KEYS = [
+        StreamEvent::SOURCES => ['messageId', 'sources'],
+        StreamEvent::TOKEN => null,
+        StreamEvent::LIMIT => ['messageId', 'reason'],
+        StreamEvent::TURN_LIMIT => ['messageId', 'reason', 'maxUserTurns', 'turn'],
+        StreamEvent::TERMINAL_TOOL => ['messageId', 'kind', 'answer', 'structured'],
+        StreamEvent::RULE => ['messageId', 'outcome', 'language', 'message'],
+        StreamEvent::GATE => ['messageId', 'language', 'message'],
+        StreamEvent::FRAME => null,
+        StreamEvent::FOLLOW_UPS => null,
+        StreamEvent::DONE => ['messageId', 'status', 'closeReason'],
+        StreamEvent::ERROR => ['messageId', 'status', 'message'],
+    ];
 
     public const array SOURCE_KEYS = ['title', 'sourceUrl', 'link', 'page', 'quote', 'breadcrumb', 'ext'];
-
-    public const array DONE_KEYS = ['messageId', 'status', 'closeReason'];
 
     public const string ERROR_MESSAGE = 'The answer could not be completed; please try again later.';
 
@@ -36,11 +56,10 @@ final class PublicStreamSink implements StreamEventSinkInterface
 
     public function send(StreamEvent $event): void
     {
-        if (\in_array($event->type, self::DROPPED, true)) {
-            return;
+        $public = self::filter($event);
+        if (null !== $public) {
+            $this->inner->send($public);
         }
-
-        $this->inner->send(self::filter($event));
     }
 
     public function ping(): void
@@ -49,11 +68,16 @@ final class PublicStreamSink implements StreamEventSinkInterface
     }
 
     /**
-     * The public form of one event (dropped types are not handled here).
+     * The public form of one event, null for a type a visitor never gets.
      */
-    public static function filter(StreamEvent $event): StreamEvent
+    public static function filter(StreamEvent $event): ?StreamEvent
     {
-        $payload = $event->payload;
+        if (!\array_key_exists($event->type, self::KEYS)) {
+            return null;
+        }
+
+        $keys = self::KEYS[$event->type];
+        $payload = null === $keys ? $event->payload : array_intersect_key($event->payload, array_flip($keys));
         switch ($event->type) {
             case StreamEvent::SOURCES:
                 $sources = \is_array($payload['sources'] ?? null) ? $payload['sources'] : [];
@@ -62,14 +86,9 @@ final class PublicStreamSink implements StreamEventSinkInterface
                     array_values($sources),
                 );
                 break;
-            case StreamEvent::DONE:
-                $payload = array_intersect_key($payload, array_flip(self::DONE_KEYS));
-                break;
             case StreamEvent::ERROR:
                 $payload['message'] = self::ERROR_MESSAGE;
                 break;
-            default:
-                return $event;
         }
 
         return new StreamEvent($event->type, $payload, $event->id);
