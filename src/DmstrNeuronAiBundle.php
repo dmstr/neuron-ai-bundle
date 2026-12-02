@@ -33,6 +33,7 @@ use Dmstr\NeuronAiBundle\Command\McpToolsSyncCommand;
 use Dmstr\NeuronAiBundle\Command\ProviderModelsScanCommand;
 use Dmstr\NeuronAiBundle\Command\ProviderModelsSyncCommand;
 use Dmstr\NeuronAiBundle\Command\ProviderConnectionSeedCommand;
+use Dmstr\NeuronAiBundle\DependencyInjection\ResourceClassDirectoriesPass;
 use Dmstr\NeuronAiBundle\Doctrine\CollectionEmbeddingListener;
 use Dmstr\NeuronAiBundle\Doctrine\CollectionLockListener;
 use Dmstr\NeuronAiBundle\Doctrine\ExcludeStoreTableListener;
@@ -122,6 +123,7 @@ use Dmstr\OpenApiJsonSchema\Service\OperationInputSchemaResolver;
 use Dmstr\SymfonyJobQueue\Service\JobQueueService;
 use NeuronAI\RAG\Schema\DocumentSchema;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
+use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use Symfony\Component\HttpKernel\Bundle\AbstractBundle;
@@ -324,7 +326,37 @@ class DmstrNeuronAiBundle extends AbstractBundle
     }
 
     /**
-     * Registers the bundle's entities (ORM + API Platform), migrations and
+     * Names the bundle's API Platform resource directories outside
+     * `src/Entity` ({@see ResourceClassDirectoriesPass}). `src/Entity` is
+     * found through the registered bundle; it includes the Collection
+     * resource, which is dropped from the resource names without the
+     * knowledge base (loadExtension()).
+     */
+    public function build(ContainerBuilder $container): void
+    {
+        parent::build($container);
+
+        // Anonymous/ holds the error resource of the turn gate
+        // (ConversationLimitException); only a class in a resource directory
+        // is a resource class whose `code` reaches the problem document.
+        $directories = [__DIR__.'/Anonymous'];
+
+        // The knowledge MCP tools (Mcp/Server/Resource/Knowledge) exist only
+        // with the knowledge base and dmstr/mcp-endpoint-bundle: they read
+        // their scope from its endpoint context and declare its scope key.
+        if ($this->knowledgeBaseInstalled() && self::mcpEndpointBundleLoaded($container)) {
+            $directories[] = __DIR__.'/Mcp/Server/Resource';
+        }
+
+        $container->addCompilerPass(
+            new ResourceClassDirectoriesPass($directories),
+            PassConfig::TYPE_BEFORE_OPTIMIZATION,
+            ResourceClassDirectoriesPass::PRIORITY,
+        );
+    }
+
+    /**
+     * Registers the bundle's entities (ORM; API Platform finds them through the registered bundle), migrations and
      * the validation mapping it adds to vendor entities.
      * Prepended config has lower priority than the app's own config.
      */
@@ -344,28 +376,12 @@ class DmstrNeuronAiBundle extends AbstractBundle
             ],
         ]);
 
-        // Anonymous/ holds the error resource of the turn gate
-        // (ConversationLimitException); only a class in a mapping path is a
-        // resource class whose `code` reaches the problem document. Entity/
-        // includes the Collection resource; without the knowledge base it is
-        // dropped from the resource names (loadExtension()).
-        $builder->prependExtensionConfig('api_platform', [
-            'mapping' => [
-                'paths' => [__DIR__.'/Entity', __DIR__.'/Anonymous'],
-            ],
-        ]);
-
-        // The knowledge MCP tools (Mcp/Server/Resource/Knowledge) exist only
-        // with the knowledge base and dmstr/mcp-endpoint-bundle: they read
-        // their scope from its endpoint context and declare its scope key.
-        if ($this->knowledgeBaseInstalled() && self::mcpEndpointBundleLoaded($builder)) {
-            $builder->prependExtensionConfig('api_platform', [
-                'mapping' => [
-                    'paths' => [__DIR__.'/Mcp/Server/Resource'],
-                ],
-            ]);
-        }
-
+        // No `api_platform.mapping.paths`: API Platform finds `src/Entity` of
+        // every registered bundle by itself, and it adds the host
+        // application's default directories (`src/Entity`,
+        // `src/ApiResource`, `config/api_platform`) only while that list is
+        // empty. A prepended path would drop the host's own resources. The
+        // bundle's other resource directories are added in build().
         $builder->prependExtensionConfig('doctrine_migrations', [
             'migrations_paths' => [
                 'Dmstr\\NeuronAiBundle\\Migrations' => __DIR__.'/../migrations',
@@ -1283,3 +1299,4 @@ class DmstrNeuronAiBundle extends AbstractBundle
 // - revised 2026-10-16
 // - revised 2026-11-09
 // - revised 2026-12-01 (knowledge base only with dmstr/neuron-pgvector-store)
+// - revised 2026-12-02 (no api_platform.mapping.paths prepend, host defaults stay)
