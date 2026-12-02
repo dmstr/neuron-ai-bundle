@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace Dmstr\NeuronAiBundle\Tests\Integration\Mcp\Rag;
 
 use Dmstr\McpEndpoint\McpEndpointBundle;
+use Dmstr\NeuronAiBundle\DependencyInjection\ResourceClassDirectoriesPass;
 use Dmstr\NeuronAiBundle\DmstrNeuronAiBundle;
 use Dmstr\NeuronAiBundle\Mcp\Server\ChunkEmbeddings;
 use Dmstr\NeuronAiBundle\Mcp\Server\CollectionDocumentCounter;
@@ -49,7 +50,7 @@ final class KnowledgeToolsRegistrationTest extends KernelTestCase
         foreach (self::SERVICES as $id) {
             self::assertFalse($container->hasDefinition($id), $id);
         }
-        self::assertNotContains(self::resourcePath(), self::apiPlatformMappingPaths($container));
+        self::assertNotContains(self::resourcePath(), self::resourceClassDirectories([DmstrNeuronAiBundle::class]));
     }
 
     #[Group('knowledge-base')]
@@ -69,7 +70,7 @@ final class KnowledgeToolsRegistrationTest extends KernelTestCase
             self::assertTrue($container->hasDefinition($id), $id);
         }
         self::assertTrue($container->getDefinition(CollectionScopeResolver::class)->hasTag(McpEndpointBundle::SCOPE_RESOLVER_TAG));
-        self::assertContains(self::resourcePath(), self::apiPlatformMappingPaths($container));
+        self::assertContains(self::resourcePath(), self::resourceClassDirectories([DmstrNeuronAiBundle::class, McpEndpointBundle::class]));
     }
 
     /**
@@ -81,7 +82,7 @@ final class KnowledgeToolsRegistrationTest extends KernelTestCase
     private static function loadExtension(array $bundles): ContainerBuilder
     {
         $container = new ContainerBuilder();
-        $container->setParameter('kernel.bundles', array_combine(array_map(static fn (string $class): string => substr($class, strrpos($class, '\\') + 1), $bundles), $bundles));
+        $container->setParameter('kernel.bundles', self::kernelBundles($bundles));
         $container->setParameter('kernel.environment', 'test');
         $container->setParameter('kernel.debug', false);
         $container->setParameter('kernel.build_dir', sys_get_temp_dir());
@@ -98,18 +99,41 @@ final class KnowledgeToolsRegistrationTest extends KernelTestCase
     }
 
     /**
+     * The directories the bundle adds to API Platform's resource class
+     * directories, with $bundles as `kernel.bundles`: the bundle's compiler
+     * pass ({@see ResourceClassDirectoriesPass}) run on an empty list.
+     *
+     * @param list<class-string> $bundles
+     *
      * @return list<string>
      */
-    private static function apiPlatformMappingPaths(ContainerBuilder $container): array
+    private static function resourceClassDirectories(array $bundles): array
     {
-        $paths = [];
-        foreach ($container->getExtensionConfig('api_platform') as $config) {
-            foreach ($config['mapping']['paths'] ?? [] as $path) {
-                $paths[] = realpath($path) ?: $path;
+        $container = new ContainerBuilder();
+        $container->setParameter('kernel.bundles', self::kernelBundles($bundles));
+        $container->setParameter(ResourceClassDirectoriesPass::PARAMETER, []);
+        (new DmstrNeuronAiBundle())->build($container);
+
+        foreach ($container->getCompilerPassConfig()->getBeforeOptimizationPasses() as $pass) {
+            if ($pass instanceof ResourceClassDirectoriesPass) {
+                $pass->process($container);
             }
         }
 
-        return $paths;
+        $directories = $container->getParameter(ResourceClassDirectoriesPass::PARAMETER);
+        self::assertIsArray($directories);
+
+        return array_values(array_map(static fn (string $path): string => realpath($path) ?: $path, $directories));
+    }
+
+    /**
+     * @param list<class-string> $bundles
+     *
+     * @return array<string, class-string>
+     */
+    private static function kernelBundles(array $bundles): array
+    {
+        return array_combine(array_map(static fn (string $class): string => substr($class, strrpos($class, '\\') + 1), $bundles), $bundles);
     }
 
     private static function resourcePath(): string
@@ -121,3 +145,4 @@ final class KnowledgeToolsRegistrationTest extends KernelTestCase
 }
 
 // - revised 2026-12-01 (knowledge-base parts in their own tests)
+// - revised 2026-12-02 (tool resources through the resource class directories, not mapping paths)
