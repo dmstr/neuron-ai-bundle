@@ -30,14 +30,14 @@ final class PublicStreamSinkTest extends TestCase
         $sink->send(new StreamEvent(StreamEvent::REASONING, ['delta' => 'thinking'], 2));
         $sink->send(new StreamEvent(StreamEvent::TOOL_CALL, ['name' => 'db'], 3));
         $sink->send(new StreamEvent(StreamEvent::TOOL_RESULT, ['result' => 'rows'], 4));
-        $sink->send(new StreamEvent(StreamEvent::TOKEN, ['delta' => 'Hello'], 5));
+        $sink->send(new StreamEvent(StreamEvent::TOKEN, ['text' => 'Hello'], 5));
         $sink->send(new StreamEvent(StreamEvent::DONE, ['messageId' => 'm', 'status' => 'complete', 'closeReason' => null, 'provider' => 'p', 'model' => 'x', 'usage' => ['total' => 9]], 6));
         $sink->send(new StreamEvent(StreamEvent::ERROR, ['messageId' => 'm', 'status' => 'error', 'message' => 'provider key invalid'], 7));
 
         self::assertSame([StreamEvent::SOURCES, StreamEvent::TOKEN, StreamEvent::DONE, StreamEvent::ERROR], array_map(static fn (StreamEvent $e): string => $e->type, $recorder->events));
         self::assertSame([['title' => 'Opening hours', 'sourceUrl' => 'https://example.org/a', 'quote' => 'Mon-Fri', 'page' => 2]], $recorder->events[0]->payload['sources']);
         self::assertSame(1, $recorder->events[0]->id, 'ids stay for resumption');
-        self::assertSame(['delta' => 'Hello'], $recorder->events[1]->payload);
+        self::assertSame(['text' => 'Hello'], $recorder->events[1]->payload);
         self::assertSame(['messageId' => 'm', 'status' => 'complete', 'closeReason' => null], $recorder->events[2]->payload);
         self::assertSame(PublicStreamSink::ERROR_MESSAGE, $recorder->events[3]->payload['message']);
     }
@@ -61,7 +61,7 @@ final class PublicStreamSinkTest extends TestCase
                 ['messageId' => 'm', 'outcome' => 'refuse', 'language' => 'de', 'message' => 'Dazu keine Auskunft.'],
                 ['messageId' => 'm', 'reason' => 'Enough steps.'],
                 ['messageId' => 'm', 'reason' => 'Last question.', 'maxUserTurns' => 5, 'turn' => 5],
-                ['messageId' => 'm', 'language' => 'de', 'message' => 'Nicht möglich.'],
+                ['messageId' => 'm', 'gate' => 'injection', 'language' => 'de', 'message' => 'Nicht möglich.'],
                 ['messageId' => 'm', 'prefix' => 'Hi. ', 'suffix' => ''],
                 ['messageId' => 'm', 'followUps' => ['When?']],
             ],

@@ -26,6 +26,10 @@ use Dmstr\NeuronAiBundle\Artifact\ArtifactToolkitFactory;
 use Dmstr\NeuronAiBundle\Conversation\ContextLimits;
 use Dmstr\NeuronAiBundle\Conversation\ContextRetriever;
 use Dmstr\NeuronAiBundle\Conversation\ForcedClose;
+use Dmstr\NeuronAiBundle\Conversation\TurnPersistence;
+use Dmstr\NeuronAiBundle\Anonymous\ConversationCloser;
+use Dmstr\NeuronAiBundle\Stream\StreamEventStore;
+use Doctrine\DBAL\Connection as DbalConnection;
 use Dmstr\NeuronAiBundle\Entity\Agent;
 use Dmstr\NeuronAiBundle\Entity\AgentVersion;
 use Dmstr\NeuronAiBundle\Entity\Collection;
@@ -901,6 +905,47 @@ final class VersionTurnMapperTest extends TestCase
         ]]), withRestrictedMcpTools: false));
 
         self::assertSame('configuration/mcpTools/1/name', $e->path);
+    }
+
+    /**
+     * The turn gate wires the switches: a public conversation gets the MCP
+     * tools of its version only with the agent's `publicMcpTools`, and then
+     * without those of a restricted connection; a conversation with an
+     * account gets all of them ({@see TurnPersistence::agentConfigurationFor()}).
+     */
+    public function testTurnGateOffersPublicConversationsOnlyTheirUnrestrictedOptedInTools(): void
+    {
+        $vault = new ApiConfiguration()
+            ->setName('vault')
+            ->setConfigJson(['type' => 'mcp', 'url' => 'https://vault.example.org/mcp', 'restricted' => true])
+            ->setActive(true);
+        $this->catalogue[] = self::row($vault, 'secrets', ['type' => 'object']);
+        $version = $this->version(['mcpTools' => [
+            ['connection' => $this->id($vault), 'name' => 'secrets', 'terminal' => false],
+            ['connection' => $this->id($this->tools), 'name' => 'search', 'terminal' => false],
+        ]]);
+        $dbal = $this->createStub(DbalConnection::class);
+        $persistence = new TurnPersistence(
+            $this->entityManager(),
+            $dbal,
+            new StreamEventStore($dbal),
+            new ConversationCloser(new MockClock()),
+            new MockClock(),
+            versionTurnMapper: $this->mapper(extraConnections: [$vault]),
+        );
+        $names = static fn (Conversation $conversation): array => array_map(
+            static fn (ToolInterface $tool): string => $tool->getName(),
+            $persistence->agentConfigurationFor($conversation, null)?->tools ?? [],
+        );
+        $public = new Conversation()->setAnonymous(true)->setOrigin(Conversation::ORIGIN_PUBLIC)->setAgentVersion($version);
+        $this->agent->setPublicAccess(true);
+
+        self::assertSame([], $names($public), 'public access alone releases no MCP tools');
+
+        $this->agent->setPublicMcpTools(true);
+
+        self::assertSame(['search'], $names($public), 'never the tools of a restricted connection');
+        self::assertSame(['secrets', 'search'], $names(new Conversation()->setAgentVersion($version)));
     }
 
     /**
