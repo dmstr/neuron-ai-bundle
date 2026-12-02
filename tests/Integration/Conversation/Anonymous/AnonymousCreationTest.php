@@ -18,6 +18,7 @@ use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Support\AgentFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\AnonymousFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\ConversationConnections;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use Symfony\Contracts\HttpClient\ResponseInterface;
@@ -88,6 +89,7 @@ final class AnonymousCreationTest extends AnonymousFixtures
         parent::tearDown();
     }
 
+    #[Group('knowledge-base')]
     public function testCreationReturnsTheReleasedConfigurationAndATokenOnce(): void
     {
         $client = static::createClient();
@@ -118,13 +120,13 @@ final class AnonymousCreationTest extends AnonymousFixtures
         self::assertSame(FakeProviderFactory::ANTHROPIC_MODEL, $conversation['modelName']);
         self::assertSame(self::RELEASE_CONNECTION, $conversation['connection']);
         self::assertSame(0, $conversation['turnCount']);
-        self::assertSame(self::releaseConnection()->getId()->toRfc4122(), (string) self::row($id)['provider_connection_id']);
-        self::assertSame(self::releaseModel()->getId()->toRfc4122(), (string) self::row($id)['provider_model_id']);
+        self::assertSame(self::releaseConnection()->getId()->toRfc4122(), TestSql::uuid(self::row($id)['provider_connection_id']));
+        self::assertSame(self::releaseModel()->getId()->toRfc4122(), TestSql::uuid(self::row($id)['provider_model_id']));
         self::assertSame(0, $conversation['tokensUsed']);
 
         // Only the hash of the token is stored, never the token itself.
         $row = self::row($id);
-        self::assertTrue((bool) $row['anonymous']);
+        self::assertTrue(TestSql::bool($row['anonymous']));
         self::assertSame(hash('sha256', $token), $row['token_hash']);
         self::assertSame(self::addressHash($address), $row['address_hash']);
         $stored = (string) json_encode($row);
@@ -314,6 +316,7 @@ final class AnonymousCreationTest extends AnonymousFixtures
         self::assertSame(0, self::anonymousCount());
     }
 
+    #[Group('knowledge-base')]
     public function testUnresolvableReleaseIsAnOperatorError(): void
     {
         $client = static::createClient();
@@ -325,6 +328,7 @@ final class AnonymousCreationTest extends AnonymousFixtures
         self::assertSame(0, self::anonymousCount());
     }
 
+    #[Group('knowledge-base')]
     public function testAgentReleasePinsTheVersionAndCopiesItsValues(): void
     {
         $collection = AgentFixtures::collection('anon-copy');
@@ -357,7 +361,7 @@ final class AnonymousCreationTest extends AnonymousFixtures
         self::assertSame('anthropic', $conversation['provider']);
         self::assertSame(AgentFixtures::model()->iri(), $conversation['model'], 'the entry of the version');
         self::assertSame(FakeProviderFactory::ANTHROPIC_MODEL, $conversation['modelName']);
-        self::assertSame(AgentFixtures::providerConnections()['anthropic']->getId()->toRfc4122(), (string) self::row($id)['provider_connection_id']);
+        self::assertSame(AgentFixtures::providerConnections()['anthropic']->getId()->toRfc4122(), TestSql::uuid(self::row($id)['provider_connection_id']));
         self::assertSame([$collection->getId()->toRfc4122()], $conversation['collections']);
         self::assertSame([], $conversation['mcpConnections']);
         self::assertSame(6, $conversation['retrievalDepth']);
@@ -419,7 +423,7 @@ final class AnonymousCreationTest extends AnonymousFixtures
 
         self::assertSame(422, $response->getStatusCode(), $response->getContent(false));
         self::assertSame('"responseSchema" is fixed by the agent version and cannot be set on a turn of an agent conversation.', $response->toArray(false)['detail'] ?? null);
-        self::assertSame(0, (int) self::connection()->fetchOne('SELECT COUNT(*) FROM neuron_message WHERE conversation_id = :id', ['id' => $id]));
+        self::assertSame(0, (int) self::connection()->fetchOne('SELECT COUNT(*) FROM neuron_message WHERE conversation_id = :id', ['id' => $id], ['id' => TestSql::UUID]));
     }
 
     public function testUnknownAgentIsAnOperatorError(): void
@@ -445,6 +449,7 @@ final class AnonymousCreationTest extends AnonymousFixtures
         self::assertMisconfiguredAgent(AgentFixtures::PREFIX.'anon-disabled');
     }
 
+    #[Group('knowledge-base')]
     public function testStaleReferenceOfTheVersionIsAnOperatorError(): void
     {
         $collection = AgentFixtures::collection('anon-stale');
@@ -566,3 +571,4 @@ final class AnonymousCreationTest extends AnonymousFixtures
         return $connection;
     }
 }
+// - revised 2026-12-01 (MySQL 8)

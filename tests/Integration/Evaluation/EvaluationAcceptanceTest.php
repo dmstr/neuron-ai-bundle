@@ -28,6 +28,7 @@ use Dmstr\NeuronAiBundle\Tests\Kernel\TestHeaderAuthenticator;
 use Dmstr\NeuronAiBundle\Tests\Support\AgentFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\ConversationConnections;
 use Dmstr\NeuronAiBundle\Tests\Support\Port\InMemoryEvaluationSettings;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Dmstr\SymfonyJobQueue\Entity\Job;
 use Dmstr\SymfonyJobQueue\Service\Job\JobProcessorRegistry;
 use Doctrine\DBAL\Connection;
@@ -133,7 +134,7 @@ final class EvaluationAcceptanceTest extends ApiTestCase
         // 1. Import, twice.
         $this->importQuestions('created: 4, updated: 0, unchanged: 0');
         $this->importQuestions('created: 0, updated: 0, unchanged: 4');
-        if (0 !== (int) $this->dbal()->fetchOne("SELECT COUNT(*) FROM neuron_eval_question WHERE status = 'active' AND key NOT LIKE :prefix", ['prefix' => self::PREFIX.'%'])) {
+        if (0 !== (int) $this->dbal()->fetchOne("SELECT COUNT(*) FROM neuron_eval_question WHERE status = 'active' AND neuron_eval_question.key NOT LIKE :prefix", ['prefix' => self::PREFIX.'%'])) {
             self::markTestIncomplete('Active questions of another test are left in the database.');
         }
 
@@ -196,16 +197,17 @@ final class EvaluationAcceptanceTest extends ApiTestCase
         $this->runJob($evaluation['jobId'], self::JUDGE);
         self::assertContains('[judge:pass]', $this->factory()->getChatProvider()->getFixtureHits());
 
-        $evaluationRow = $this->dbal()->fetchAssociative('SELECT * FROM neuron_evaluation WHERE id = :id', ['id' => $evaluation['id']]);
+        $evaluationRow = $this->dbal()->fetchAssociative('SELECT * FROM neuron_evaluation WHERE id = :id', ['id' => $evaluation['id']], ['id' => TestSql::UUID]);
         self::assertIsArray($evaluationRow);
+        $evaluationRow = TestSql::uuidColumns($evaluationRow, 'id', 'eval_result_id', 'judge_agent_version_id', 'provider_model_id');
         self::assertSame(EvaluationStatus::COMPLETED, $evaluationRow['status']);
         self::assertSame(Verdict::PASS, $evaluationRow['verdict']);
         self::assertNotEmpty($evaluationRow['reasoning']);
         self::assertSame((string) $judge->getId(), (string) $evaluationRow['judge_agent_version_id']);
-        self::assertSame((string) $evaluation['id'], (string) $this->dbal()->fetchOne('SELECT evaluation_id FROM neuron_eval_result WHERE id = :id', ['id' => $resultId]));
+        self::assertSame((string) $evaluation['id'], TestSql::uuidOrNull($this->dbal()->fetchOne('SELECT evaluation_id FROM neuron_eval_result WHERE id = :id', ['id' => $resultId], ['id' => TestSql::UUID])));
 
         /** @var list<string> $types */
-        $types = $this->dbal()->fetchFirstColumn('SELECT type FROM neuron_suggestion WHERE evaluation_id = :id ORDER BY type', ['id' => $evaluation['id']]);
+        $types = $this->dbal()->fetchFirstColumn('SELECT type FROM neuron_suggestion WHERE evaluation_id = :id ORDER BY type', ['id' => $evaluation['id']], ['id' => TestSql::UUID]);
         self::assertSame([SuggestionType::DATA, SuggestionType::PROMPT], $types);
 
         self::assertEquals(self::counts(pass: 1), $this->verdictCounts($run['id']));
@@ -222,9 +224,9 @@ final class EvaluationAcceptanceTest extends ApiTestCase
         $refused = $this->rate($resultId, ['score' => 3, 'extra' => 'not in the schema'], $reviewer);
         self::assertSame(422, $refused->getStatusCode(), $refused->getContent(false));
         self::assertContains('/extra', array_column($refused->toArray(false)['violations'] ?? [], 'propertyPath'));
-        $ratingRow = $this->dbal()->fetchAssociative('SELECT human_rating, human_rated_by FROM neuron_eval_result WHERE id = :id', ['id' => $resultId]);
+        $ratingRow = $this->dbal()->fetchAssociative('SELECT human_rating, human_rated_by FROM neuron_eval_result WHERE id = :id', ['id' => $resultId], ['id' => TestSql::UUID]);
         self::assertIsArray($ratingRow);
-        self::assertEquals(['score' => 4, 'comment' => 'Interval right, source missing.'], json_decode((string) $ratingRow['human_rating'], true));
+        self::assertEquals(['score' => 4, 'comment' => 'Interval right, source missing.'], TestSql::json($ratingRow['human_rating']));
         self::assertSame($reviewer, $ratingRow['human_rated_by']);
 
         // 5. Feedback on the evaluation conversation.
@@ -256,7 +258,7 @@ final class EvaluationAcceptanceTest extends ApiTestCase
         );
         self::assertSame(400, $unknown->getStatusCode(), $unknown->getContent(false));
 
-        self::assertSame(2, (int) $this->dbal()->fetchOne('SELECT COUNT(*) FROM neuron_feedback WHERE conversation_id = :id', ['id' => $maintenance['conversation_id']]));
+        self::assertSame(2, (int) $this->dbal()->fetchOne('SELECT COUNT(*) FROM neuron_feedback WHERE conversation_id = :id', ['id' => $maintenance['conversation_id']], ['id' => TestSql::UUID]));
 
         // 6. Visibility.
         $ordinary = AccessTest::memberIds($this->get('/api/conversations', self::ROLES_USER, $starter));
@@ -409,7 +411,7 @@ final class EvaluationAcceptanceTest extends ApiTestCase
         $json = $this->runRow($runId)['verdict_counts'];
 
         /** @var array<string, int>|null $counts */
-        $counts = null === $json ? null : json_decode((string) $json, true, 512, \JSON_THROW_ON_ERROR);
+        $counts = TestSql::json($json);
 
         return $counts;
     }
@@ -419,14 +421,15 @@ final class EvaluationAcceptanceTest extends ApiTestCase
      */
     private function runRow(string $id): array
     {
-        $row = $this->dbal()->fetchAssociative('SELECT * FROM neuron_eval_run WHERE id = :id', ['id' => $id]);
+        $row = $this->dbal()->fetchAssociative('SELECT * FROM neuron_eval_run WHERE id = :id', ['id' => $id], ['id' => TestSql::UUID]);
         self::assertIsArray($row, 'Run '.$id.' is missing.');
 
-        return $row;
+        return TestSql::uuidColumns($row, 'id', 'agent_version_id');
     }
 
     /**
-     * Results of the run with their question key, in question order.
+     * Results of the run with their question key, in question order; the
+     * UUID columns as RFC 4122 text.
      *
      * @return list<array<string, mixed>>
      */
@@ -436,9 +439,10 @@ final class EvaluationAcceptanceTest extends ApiTestCase
         $rows = $this->dbal()->fetchAllAssociative(
             'SELECT r.*, q.key FROM neuron_eval_result r JOIN neuron_eval_question q ON q.id = r.eval_question_id WHERE r.eval_run_id = :run ORDER BY q.key',
             ['run' => $runId],
+            ['run' => TestSql::UUID],
         );
 
-        return $rows;
+        return array_map(static fn (array $row): array => TestSql::uuidColumns($row, 'id', 'eval_run_id', 'eval_question_id', 'conversation_id', 'evaluation_id'), $rows);
     }
 
     /**
@@ -446,10 +450,10 @@ final class EvaluationAcceptanceTest extends ApiTestCase
      */
     private function conversationRow(string $id): array
     {
-        $row = $this->dbal()->fetchAssociative('SELECT * FROM neuron_conversation WHERE id = :id', ['id' => $id]);
+        $row = $this->dbal()->fetchAssociative('SELECT * FROM neuron_conversation WHERE id = :id', ['id' => $id], ['id' => TestSql::UUID]);
         self::assertIsArray($row, 'Conversation '.$id.' is missing.');
 
-        return $row;
+        return TestSql::uuidColumns($row, 'id', 'agent_version', 'provider_connection_id', 'provider_model_id');
     }
 
     /**
@@ -458,7 +462,7 @@ final class EvaluationAcceptanceTest extends ApiTestCase
     private function assistantContents(string $conversationId): array
     {
         /** @var list<string|null> $contents */
-        $contents = $this->dbal()->fetchFirstColumn("SELECT content FROM neuron_message WHERE conversation_id = :id AND role = 'assistant' ORDER BY sequence", ['id' => $conversationId]);
+        $contents = $this->dbal()->fetchFirstColumn("SELECT content FROM neuron_message WHERE conversation_id = :id AND role = 'assistant' ORDER BY sequence", ['id' => $conversationId], ['id' => TestSql::UUID]);
 
         return $contents;
     }
@@ -502,22 +506,26 @@ final class EvaluationAcceptanceTest extends ApiTestCase
         $agents = ['agents' => self::AGENT_SLUG.'%'];
         $runs = 'SELECT r.id FROM neuron_eval_run r JOIN neuron_agent_version v ON v.id = r.agent_version_id JOIN neuron_agent a ON a.id = v.agent_id WHERE a.slug LIKE :agents';
 
-        $conversations = $connection->fetchFirstColumn(
+        $conversations = TestSql::uuids($connection->fetchFirstColumn(
             'SELECT conversation_id FROM neuron_eval_result WHERE conversation_id IS NOT NULL AND eval_run_id IN ('.$runs.')',
             $agents,
-        );
-        $conversations = array_merge($conversations, $connection->fetchFirstColumn(
+        ));
+        $conversations = array_merge($conversations, TestSql::uuids($connection->fetchFirstColumn(
             "SELECT c.id FROM neuron_conversation c JOIN neuron_agent_version v ON v.id = c.agent_version JOIN neuron_agent a ON a.id = v.agent_id WHERE c.origin = 'eval' AND a.slug LIKE :agents",
             $agents,
-        ));
+        )));
 
-        $connection->executeStatement('DELETE FROM neuron_eval_run WHERE id IN ('.$runs.')', $agents);
-        foreach (array_unique(array_map('strval', $conversations)) as $id) {
-            $connection->executeStatement('DELETE FROM dmstr_log_entries WHERE object_class = :class AND object_id = :id', ['class' => Conversation::class, 'id' => $id]);
-            $connection->executeStatement('DELETE FROM neuron_conversation WHERE id = :id', ['id' => $id]);
+        // The ids first: MySQL refuses a DELETE whose subquery reads the
+        // same table.
+        foreach (TestSql::uuids($connection->fetchFirstColumn($runs, $agents)) as $id) {
+            $connection->delete('neuron_eval_run', ['id' => $id], ['id' => TestSql::UUID]);
         }
-        $connection->executeStatement('DELETE FROM neuron_eval_result WHERE eval_question_id IN (SELECT id FROM neuron_eval_question WHERE key LIKE :prefix)', ['prefix' => self::PREFIX.'%']);
-        $connection->executeStatement('DELETE FROM neuron_eval_question WHERE key LIKE :prefix', ['prefix' => self::PREFIX.'%']);
+        foreach (array_unique($conversations) as $id) {
+            $connection->executeStatement('DELETE FROM dmstr_log_entries WHERE object_class = :class AND object_id = :id', ['class' => Conversation::class, 'id' => $id]);
+            $connection->delete('neuron_conversation', ['id' => $id], ['id' => TestSql::UUID]);
+        }
+        $connection->executeStatement('DELETE FROM neuron_eval_result WHERE eval_question_id IN (SELECT id FROM neuron_eval_question WHERE neuron_eval_question.key LIKE :prefix)', ['prefix' => self::PREFIX.'%']);
+        $connection->executeStatement('DELETE FROM neuron_eval_question WHERE neuron_eval_question.key LIKE :prefix', ['prefix' => self::PREFIX.'%']);
         foreach ([EvalRun::JOB_TYPE_START, EvalResultEvaluateJobProcessor::JOB_TYPE] as $type) {
             $connection->executeStatement('DELETE FROM dmstr_job WHERE type = :type', ['type' => $type]);
         }
@@ -526,3 +534,5 @@ final class EvaluationAcceptanceTest extends ApiTestCase
         AgentFixtures::cleanUp();
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

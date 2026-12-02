@@ -57,7 +57,9 @@ use Symfony\Component\Security\Core\User\InMemoryUser;
  * The test kernel: both variants boot and compile, the test seams and ports
  * are wired, the firewalls, access rules and routes a host sets up are in
  * place, every registered permission is mapped, and (group `database`) the
- * schema comes up from the migrations plus the store table.
+ * schema comes up from the migrations. The reindex source, the collection
+ * routes and the store table exist only with the knowledge base (group
+ * `knowledge-base`).
  */
 final class KernelBootTest extends ApiTestCase
 {
@@ -99,7 +101,6 @@ final class KernelBootTest extends ApiTestCase
         yield 'model lister' => [ModelListerInterface::class, FakeModelLister::class];
         yield 'model describer' => [ModelDescriberInterface::class, FakeModelDescriber::class];
         yield 'preview factory' => ['test.neuron_ai.agent_preview_factory', AgentPreviewFactory::class];
-        yield 'reindex source' => [ReindexSourceInterface::class, TestReindexSource::class];
         yield 'neighbour source' => [NeighbourSourceInterface::class, InMemoryNeighbourSource::class];
         yield 'source freshness' => [SourceFreshnessInterface::class, InMemorySourceFreshness::class];
         yield 'content purger' => [CollectionContentPurgerInterface::class, TestCollectionContentPurger::class];
@@ -118,6 +119,18 @@ final class KernelBootTest extends ApiTestCase
         static::bootKernel();
 
         self::assertInstanceOf($class, static::getContainer()->get($id));
+    }
+
+    /**
+     * The mandatory port of the knowledge base; without it the host needs
+     * no alias.
+     */
+    #[Group('knowledge-base')]
+    public function testTheReindexSourceIsWired(): void
+    {
+        static::bootKernel();
+
+        self::assertInstanceOf(TestReindexSource::class, static::getContainer()->get(ReindexSourceInterface::class));
     }
 
     public function testTheKnowledgeMcpToolsAreNotRegisteredWithoutTheEndpointBundle(): void
@@ -235,19 +248,19 @@ final class KernelBootTest extends ApiTestCase
         yield 'eval execute' => ['POST', '/api/eval_questions/'.self::UUID.'/execute', 'dmstr_neuron_ai_eval_question_execute'];
         yield 'openai models' => ['GET', '/api/v1/models', 'dmstr_neuron_ai_openai_models'];
         yield 'openai completions' => ['POST', '/api/v1/chat/completions', 'dmstr_neuron_ai_openai_chat_completions'];
-        yield 'collections' => ['GET', '/api/admin/collections', '_api_'];
         yield 'connections' => ['GET', '/api/admin/api_configurations', '_api_'];
     }
 
     #[DataProvider('routes')]
     public function testRoutes(string $method, string $path, string $routePrefix): void
     {
-        static::bootKernel();
-        $router = static::getContainer()->get('router');
-        self::assertInstanceOf(RouterInterface::class, $router);
-        $router->getContext()->setMethod($method);
+        self::assertRoute($method, $path, $routePrefix);
+    }
 
-        self::assertStringStartsWith($routePrefix, (string) $router->match($path)['_route']);
+    #[Group('knowledge-base')]
+    public function testTheCollectionRouteExists(): void
+    {
+        self::assertRoute('GET', '/api/admin/collections', '_api_');
     }
 
     /**
@@ -276,20 +289,28 @@ final class KernelBootTest extends ApiTestCase
         self::assertSame(200, $response->getStatusCode(), $response->getContent(false));
         $paths = $response->toArray()['paths'] ?? [];
         self::assertArrayHasKey('/api/conversations/anonymous', $paths);
-        self::assertArrayHasKey('/api/admin/collections', $paths);
     }
 
     #[Group('database')]
-    public function testTheSchemaComesFromTheMigrationsAndTheStore(): void
+    #[Group('knowledge-base')]
+    public function testTheOpenApiDocumentHasTheCollectionPaths(): void
+    {
+        $response = static::createClient()->request('GET', '/api/docs.jsonopenapi', [
+            'headers' => ['Accept' => 'application/vnd.openapi+json'],
+        ]);
+
+        self::assertSame(200, $response->getStatusCode(), $response->getContent(false));
+        self::assertArrayHasKey('/api/admin/collections', $response->toArray()['paths'] ?? []);
+    }
+
+    #[Group('database')]
+    public function testTheSchemaComesFromTheMigrations(): void
     {
         $kernel = static::bootKernel();
         TestDatabase::migrate($kernel);
         $connection = TestDatabase::connection($kernel);
 
-        foreach (['neuron_collection', 'neuron_conversation', 'neuron_agent_version', 'dmstr_api_configuration', 'dmstr_job', 'dmstr_log_entries', TestKernel::STORE_TABLE] as $table) {
-            self::assertNotNull($connection->fetchOne('SELECT to_regclass(:table)::text', ['table' => $table]), $table);
-        }
-        self::assertSame('vector', $connection->fetchOne("SELECT extname FROM pg_extension WHERE extname = 'vector'"));
+        self::assertTrue($connection->createSchemaManager()->tablesExist(['neuron_collection', 'neuron_conversation', 'neuron_agent_version', 'dmstr_api_configuration', 'dmstr_job', 'dmstr_log_entries']));
         $executed = (int) $connection->fetchOne('SELECT COUNT(*) FROM doctrine_migration_versions');
         self::assertGreaterThanOrEqual(37, $executed);
         TestDatabase::run($kernel);
@@ -297,6 +318,37 @@ final class KernelBootTest extends ApiTestCase
 
         TestDatabase::purge($connection);
         self::assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM dmstr_api_configuration'));
+    }
+
+    /**
+     * The store table of the knowledge base, created by
+     * `PgVectorStore::setupTable()` with the extension `vector`, and emptied
+     * by the purge.
+     */
+    #[Group('database')]
+    #[Group('knowledge-base')]
+    public function testTheStoreTableComesFromTheStore(): void
+    {
+        $kernel = static::bootKernel();
+        TestDatabase::migrate($kernel);
+        $connection = TestDatabase::connection($kernel);
+
+        self::assertNotNull($connection->fetchOne('SELECT to_regclass(:table)::text', ['table' => TestKernel::STORE_TABLE]));
+        self::assertSame('vector', $connection->fetchOne("SELECT extname FROM pg_extension WHERE extname = 'vector'"));
+
+        TestDatabase::purge($connection);
         self::assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM '.TestKernel::STORE_TABLE));
     }
+
+    private static function assertRoute(string $method, string $path, string $routePrefix): void
+    {
+        static::bootKernel();
+        $router = static::getContainer()->get('router');
+        self::assertInstanceOf(RouterInterface::class, $router);
+        $router->getContext()->setMethod($method);
+
+        self::assertStringStartsWith($routePrefix, (string) $router->match($path)['_route']);
+    }
 }
+
+// - revised 2026-12-01 (knowledge-base parts in their own tests)

@@ -10,6 +10,7 @@ use Dmstr\NeuronAiBundle\Agent\AgentVersionPinner;
 use Dmstr\NeuronAiBundle\Conversation\ConversationStatus;
 use Dmstr\NeuronAiBundle\Conversation\MessageStatus;
 use Dmstr\NeuronAiBundle\Conversation\StreamingTurnService;
+use Dmstr\NeuronAiBundle\Doctrine\SqlPlatform;
 use Dmstr\NeuronAiBundle\Entity\AgentVersion;
 use Dmstr\NeuronAiBundle\Entity\Conversation;
 use Dmstr\NeuronAiBundle\Entity\EvalQuestion;
@@ -25,9 +26,12 @@ use Dmstr\NeuronAiBundle\Security\Permissions;
 use Dmstr\NeuronAiBundle\State\EvalRunStartProcessor;
 use Dmstr\NeuronAiBundle\State\InputBodyValidator;
 use Dmstr\NeuronAiBundle\Stream\SseWriter;
+use Doctrine\DBAL\ParameterType;
+use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -294,8 +298,9 @@ final class EvalQuestionExecuteController
     private function updateRow(EvalResult $result, string $status, ?string $error, int $durationMs): void
     {
         $this->entityManager->getConnection()->executeStatement(
-            'UPDATE neuron_eval_result SET status = :status, error_message = :error, duration_ms = :duration, updated_at = NOW() WHERE id = :id',
-            ['status' => $status, 'error' => $error, 'duration' => $durationMs, 'id' => $result->getId()->toRfc4122()],
+            'UPDATE neuron_eval_result SET status = :status, error_message = :error, duration_ms = :duration, updated_at = :now WHERE id = :id',
+            ['status' => $status, 'error' => $error, 'duration' => $durationMs, 'now' => SqlPlatform::utcNow(), 'id' => $result->getId()->toRfc4122()],
+            ['duration' => ParameterType::INTEGER, 'now' => Types::DATETIMETZ_IMMUTABLE, 'id' => UuidType::NAME],
         );
     }
 

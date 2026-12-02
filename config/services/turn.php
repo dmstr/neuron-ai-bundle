@@ -20,7 +20,7 @@ use Dmstr\NeuronAiBundle\Anonymous\AnonymousAccessPolicyInterface;
 use Dmstr\NeuronAiBundle\Anonymous\ConversationCloser;
 use Dmstr\NeuronAiBundle\Chat\ChatService;
 use Dmstr\NeuronAiBundle\Conversation\ContextExpander;
-use Dmstr\NeuronAiBundle\Conversation\ContextRetriever;
+use Dmstr\NeuronAiBundle\Conversation\ContextSourceInterface;
 use Dmstr\NeuronAiBundle\Conversation\ConversationTurnService;
 use Dmstr\NeuronAiBundle\Conversation\Gate\AnswerabilityCheck;
 use Dmstr\NeuronAiBundle\Conversation\Gate\FollowUpGenerator;
@@ -43,7 +43,6 @@ use Dmstr\NeuronAiBundle\Provider\ModelAvailabilityCheck;
 use Dmstr\NeuronAiBundle\Provider\ProviderModelResolver;
 use Dmstr\NeuronAiBundle\Provider\ToolModelCheck;
 use Dmstr\NeuronAiBundle\ProviderFactory;
-use Dmstr\NeuronAiBundle\Retrieval\CollectionRetriever;
 use Dmstr\NeuronAiBundle\Retrieval\NeighbourSourceInterface;
 use Dmstr\NeuronAiBundle\State\ConversationCancelProcessor;
 use Dmstr\NeuronAiBundle\Stream\StreamEventStore;
@@ -81,19 +80,11 @@ return static function (ContainerConfigurator $container): void {
             service(NeighbourSourceInterface::class)->nullOnInvalid(),
         ]);
 
-    // Retrieval of a turn's context with the context cap (bundle cap or the
-    // agent version's limits), the expansion and the bundle's instruction
-    // text for paths without an agent.
-    $services->set(ContextRetriever::class)
-        ->args([
-            service(CollectionRetriever::class),
-            service('doctrine.orm.entity_manager'),
-            param('dmstr_neuron_ai.turn.context_max_chunks'),
-            param('dmstr_neuron_ai.turn.context_max_chars'),
-            service(ContextExpander::class),
-            param('dmstr_neuron_ai.turn.context_instruction'),
-            param('dmstr_neuron_ai.turn.retrieval_history_messages'),
-        ]);
+    // The context source of the turn runtime (conversation turn, stateless
+    // chat, evaluation), ContextSourceInterface, is registered by
+    // DmstrNeuronAiBundle: ContextRetriever over the knowledge collections
+    // with the knowledge base installed, NoKnowledgeBaseContextSource
+    // (rejects every named collection) without it.
 
     // The agent run shared by the conversation turn and the stateless chat.
     $services->set(TurnRunner::class)
@@ -142,8 +133,9 @@ return static function (ContainerConfigurator $container): void {
             '$followUpGenerator' => service(FollowUpGenerator::class),
         ]);
 
-    // Advisory lock per conversation on the default connection (the
-    // running flag of a conversation reads pg_locks with the same key).
+    // Session-level lock per conversation on the default connection
+    // (PostgreSQL advisory lock or MySQL user-level lock; the running flag
+    // of a conversation reads the same lock).
     $services->set(TurnLock::class)
         ->args([
             service('doctrine.dbal.default_connection'),
@@ -164,7 +156,7 @@ return static function (ContainerConfigurator $container): void {
             service(TurnLock::class),
             service(TurnRunner::class),
             service(HistoryReconstructor::class),
-            service(ContextRetriever::class),
+            service(ContextSourceInterface::class),
             service(McpConnectionResolver::class),
             service(McpToolFactory::class),
             service(ConversationCloser::class),
@@ -205,7 +197,7 @@ return static function (ContainerConfigurator $container): void {
             service(TurnLock::class),
             service(TurnRunner::class),
             service(HistoryReconstructor::class),
-            service(ContextRetriever::class),
+            service(ContextSourceInterface::class),
             service(McpConnectionResolver::class),
             service(McpToolFactory::class),
             service(StreamEventStore::class),
@@ -254,7 +246,7 @@ return static function (ContainerConfigurator $container): void {
             service(ProviderFactory::class),
             service(McpConnectionResolver::class),
             service(McpToolFactory::class),
-            service(ContextRetriever::class),
+            service(ContextSourceInterface::class),
             service(ProviderSelection::class),
             param('dmstr_neuron_ai.store.top_k'),
             '$gates' => service(TurnGates::class),
@@ -263,3 +255,4 @@ return static function (ContainerConfigurator $container): void {
 };
 // - revised 2026-10-14
 // - revised 2026-11-09
+// - revised 2026-12-01 (knowledge base optional)

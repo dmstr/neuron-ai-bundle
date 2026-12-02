@@ -7,6 +7,8 @@ declare(strict_types=1);
 namespace Dmstr\NeuronAiBundle\Conversation;
 
 use Dmstr\NeuronAiBundle\Entity\Collection;
+use Dmstr\NeuronAiBundle\Knowledge\KnowledgeBaseAvailability;
+use Dmstr\NeuronAiBundle\Knowledge\KnowledgeBaseUnavailableException;
 use Dmstr\NeuronAiBundle\Mcp\McpConnectionResolver;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
@@ -20,7 +22,9 @@ use Symfony\Component\Uid\Uuid;
  * the anonymous creation (references from the released policy).
  *
  *  - collections: each reference is a collection UUID, an IRI ending in
- *    one, or a collection name; an unknown reference answers 422;
+ *    one, or a collection name; an unknown reference answers 422, and so
+ *    does any reference while the knowledge base is not installed
+ *    ({@see KnowledgeBaseAvailability});
  *  - MCP connections: any reference {@see McpConnectionResolver::resolveMany()}
  *    accepts (IRI, full or partial UUID, name; 422 for unknown, inactive,
  *    ambiguous or non-`mcp` ones), so the turn passes the stored list
@@ -35,6 +39,7 @@ final class ConversationReferences
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
         private readonly McpConnectionResolver $connectionResolver,
+        private readonly ?KnowledgeBaseAvailability $knowledgeBase = null,
     ) {
     }
 
@@ -43,10 +48,13 @@ final class ConversationReferences
      *
      * @return list<string> full UUIDs, first-seen order
      *
-     * @throws UnprocessableEntityHttpException for an unknown reference
+     * @throws UnprocessableEntityHttpException  for an unknown reference
+     * @throws KnowledgeBaseUnavailableException for any reference without the knowledge base
      */
     public function collectionIds(array $references): array
     {
+        $this->knowledgeBase?->assertCollectionsAllowed($references);
+
         $ids = [];
         foreach ($references as $reference) {
             $collection = $this->findCollection(trim($reference));
@@ -127,3 +135,4 @@ final class ConversationReferences
 }
 
 // - revised 2026-10-09
+// - revised 2026-12-01 (collections rejected without the knowledge base)

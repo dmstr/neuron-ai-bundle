@@ -17,6 +17,7 @@ use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestHeaderAuthenticator;
 use Dmstr\NeuronAiBundle\Tests\Support\AgentFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\AnonymousFixtures;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -185,7 +186,6 @@ final class TokenAccessTest extends ApiTestCase
         yield 'create conversation' => ['POST', '/api/conversations', ['title' => 'Fremd']];
         yield 'refs' => ['GET', '/api/refs/mcp_tools', null];
         yield 'provider models' => ['GET', '/api/refs/provider_models', null];
-        yield 'collections' => ['GET', '/api/admin/collections', null];
         yield 'agents' => ['GET', '/api/agents', null];
         yield 'agent versions' => ['GET', '/api/agent_versions', null];
         yield 'agent chat' => ['POST', '/api/agents/00000000-0000-4000-8000-000000000000/chat', ['messages' => [['role' => 'user', 'content' => 'Hallo']]]];
@@ -202,6 +202,24 @@ final class TokenAccessTest extends ApiTestCase
      */
     #[DataProvider('userOnlyRequests')]
     public function testHolderIsForbiddenOutsideItsConversation(string $method, string $uri, ?array $json): void
+    {
+        self::assertForbiddenOutsideItsConversation($method, $uri, $json);
+    }
+
+    /**
+     * The collections, like {@see userOnlyRequests()}; the route exists only
+     * with the knowledge base.
+     */
+    #[Group('knowledge-base')]
+    public function testHolderIsForbiddenToListTheCollections(): void
+    {
+        self::assertForbiddenOutsideItsConversation('GET', '/api/admin/collections', null);
+    }
+
+    /**
+     * @param array<string, mixed>|null $json
+     */
+    private static function assertForbiddenOutsideItsConversation(string $method, string $uri, ?array $json): void
     {
         self::anonymous(self::TOKEN_A);
 
@@ -389,7 +407,7 @@ final class TokenAccessTest extends ApiTestCase
      */
     private static function rows(Conversation $conversation): int
     {
-        return (int) self::connection()->fetchOne('SELECT COUNT(*) FROM neuron_conversation WHERE id = :id', ['id' => (string) $conversation->getId()]);
+        return (int) self::connection()->fetchOne('SELECT COUNT(*) FROM neuron_conversation WHERE id = :id', ['id' => $conversation->getId()], ['id' => TestSql::UUID]);
     }
 
     private static function anonymousCount(): int
@@ -448,3 +466,6 @@ final class TokenAccessTest extends ApiTestCase
         return $connection;
     }
 }
+
+// - revised 2026-12-01 (collections case in its own test, group knowledge-base)
+// - revised 2026-12-01 (MySQL 8)

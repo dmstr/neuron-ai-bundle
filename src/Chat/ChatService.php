@@ -11,7 +11,7 @@ use Dmstr\ApiConfiguration\Entity\ApiConfiguration;
 use Dmstr\NeuronAiBundle\Agent\TurnConfiguration;
 use Dmstr\NeuronAiBundle\Agent\VersionTurnMapper;
 use Dmstr\NeuronAiBundle\Conversation\ContextChunk;
-use Dmstr\NeuronAiBundle\Conversation\ContextRetriever;
+use Dmstr\NeuronAiBundle\Conversation\ContextSourceInterface;
 use Dmstr\NeuronAiBundle\Conversation\Gate\AnswerabilityCheck;
 use Dmstr\NeuronAiBundle\Conversation\Gate\FollowUpGenerator;
 use Dmstr\NeuronAiBundle\Conversation\Gate\GateCall;
@@ -56,7 +56,7 @@ use Symfony\Component\Validator\ConstraintViolationList;
  * the tools capability, or one outside the connection's allow-list
  * `tool_models`, is a 422 at `model`, see {@see ToolModelCheck}),
  * context is retrieved from the given collections
- * ({@see ContextRetriever}, capped like a conversation turn, with the
+ * ({@see ContextSourceInterface}, capped like a conversation turn, with the
  * bundle's `turn.context_instruction` in front). An optional
  * JSON response schema is requested via instructions and the answer is
  * validated against it. An optional tool-call bound ({@see TurnRequest::$maxToolCalls})
@@ -93,7 +93,7 @@ class ChatService
         ProviderFactory $providerFactory,
         private readonly McpConnectionResolver $connectionResolver,
         private readonly McpToolFactory $toolFactory,
-        private readonly ContextRetriever $contextRetriever,
+        private readonly ContextSourceInterface $contextRetriever,
         private readonly ProviderSelection $providerSelection,
         private readonly int $defaultRetrievalDepth = 4,
         ?TurnGates $gates = null,

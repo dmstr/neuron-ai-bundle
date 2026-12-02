@@ -4,6 +4,32 @@
 
 All notable changes to this bundle. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/) and come from the Git tags.
 
+## [0.3.0] - 2026-12-02
+
+### Changed
+
+- **Breaking:** dmstr/neuron-pgvector-store moves from `require` to `require-dev` and `suggest`, and the knowledge base loads only when the package is installed. A host application that uses the knowledge base on PostgreSQL has to require `dmstr/neuron-pgvector-store` itself; existing hosts raise their constraint on this bundle to `^0.3`.
+- The 37 migrations `Version20260930054249` to `Version20261120090000` describe their changes through the Doctrine schema API, with one SQL branch per platform where the API cannot give the same result (column order, renames, data rewrites, partial unique indexes). Class names and order are unchanged, so an existing installation runs no executed version again and misses none; on PostgreSQL the schema after each version equals that of 0.2.0, which the GitHub Action checks version by version (`tests/Migration/schema-equality.sh`). The rewrites of legacy rows run on PostgreSQL only. On MySQL the migrations run without a transaction (`isTransactional()` is false), because DDL commits implicitly there.
+- Host note: doctrine/migrations introspects the whole database before each migration, and the migrations describe their changes on that introspected schema. A host with a table of a column type DBAL does not know (for example the `vector` column of the store table) needs that type in `doctrine.dbal.mapping_types` or the table outside its `schema_filter`, otherwise `doctrine:migrations:migrate` can fail with `Unknown database type vector requested`. The schema API writes the type comments (`(DC2Type:…)`) only when the host does not set `doctrine.dbal.disable_type_comments`.
+- The hand-written SQL of the core (turn lock, artifact upsert, stream events, model filters, the provider connection delete guard, run aggregates, the purges) decides its platform through `Doctrine\SqlPlatform`, binds UUID parameters through the `uuid` type and timestamps in UTC; the PostgreSQL statements stay as they were.
+- Without dmstr/neuron-pgvector-store the bundle registers no vector store, embedding (locator, index manager, `neuron:embedding:index:sync`), retrieval, reindex, collection lock or knowledge MCP service; `Entity\Collection` stays ORM-mapped but is no API resource, so `/api/admin/collections` has no route and no OpenAPI path; the host needs no alias for `Reindex\ReindexSourceInterface`; the turn runtime runs on `Conversation\NoKnowledgeBaseContextSource`, without retrieval.
+- Without dmstr/neuron-pgvector-store every request that names knowledge collections answers 422 (`Knowledge\KnowledgeBaseUnavailableException`) instead of running without retrieval: agent candidates and publish, conversation creation, anonymous releases, turns on a pinned agent version, evaluation starts and stateless chats.
+- With dmstr/neuron-pgvector-store installed and a default Doctrine connection that is not PostgreSQL, the kernel refuses to boot with a `\LogicException` that names the platform.
+- Host note: `Retrieval\CollectionReferenceResolver::namesByIds()` asks the entity manager's connection for its platform, so a host's own test double of the entity manager needs a `getConnection()` that returns a connection with a database platform. Constructor and signature are unchanged.
+- The turn runtime (chat, conversations, evaluation) depends on `Conversation\ContextSourceInterface` instead of `Conversation\ContextRetriever`. No behaviour change with the knowledge base installed.
+- The PHPUnit suites and the GitHub Action run in three forms: with dmstr/neuron-pgvector-store on PostgreSQL with pgvector, with the package removed on PostgreSQL without the extension, and with the package removed on MySQL 8.4. Tests that need the knowledge base are in the group `knowledge-base`, which the runs without the package exclude; tests of what happens on PostgreSQL only (the data rewrites of the migrations) are in the group `postgresql`, which the MySQL run excludes as well.
+
+### Added
+
+- MySQL 8 support for everything except the knowledge base, MySQL >= 8.0.19 (the artifact upsert uses the row alias of `INSERT ... ON DUPLICATE KEY UPDATE`); supported and tested in the GitHub Action on MySQL 8.4. MariaDB is not supported. On MySQL the turn lock is a user-level lock (`GET_LOCK()`) whose name carries a prefix per database, UUIDs are `BINARY(16)`, timestamps are `DATETIME` written in UTC by the bundle's own SQL (run the host with the PHP default timezone UTC), JSON objects come back with the key order of MySQL, and eleven columns use the binary collation `utf8mb4_0900_bin`: the text columns of the unique keys and the owner subjects of conversations, replays, evaluation runs and feedback, because ownership is exact, byte-wise equality, so subjects that differ only in case, an accent or a trailing space are different owners on MySQL as on PostgreSQL. Connection names in `dmstr_api_configuration`, whose collation the bundle does not change, are compared exactly in PHP (uniqueness validators, name resolution, seed commands), so `main` and `Main` can coexist on MySQL as on PostgreSQL. Connect with `charset=utf8mb4` and set `utf8mb4` default table options; see the README section "MySQL 8".
+- The migration `Version20261201212304`, MySQL only: STORED generated columns with unique indexes for the two partial unique indexes of the agent versions and for the artifact path key, and the binary collation of the unique text keys and the owner subjects. On PostgreSQL it runs no statement and is recorded as executed.
+- `Doctrine\MySqlSchemaListener`, which adds the generated columns, their indexes and the collations to the schema the ORM generates on MySQL, so the schema diff stays empty there; `Doctrine\SqlPlatform` (internal), the one place that tells the platforms apart.
+- `Filter\UuidAwareSearchFilter`, API Platform's search filter with UUID values bound through the `uuid` type: the stock filter binds a plain UUID value of a UUID relation as text, which matches nothing on the `BINARY(16)` columns of MySQL. The bundle's resources with filterable UUID relations use it; the filter parameters in OpenAPI and Hydra are unchanged.
+
+- `Knowledge\KnowledgeBaseAvailability` (whether the knowledge base is installed, and the one rejection of named collections without it) and `Knowledge\KnowledgeBaseUnavailableException` (422).
+- `Conversation\ContextSourceInterface`, the port of the turn runtime for the context of a turn, implemented by `Conversation\ContextRetriever` and, without the knowledge base, `Conversation\NoKnowledgeBaseContextSource`.
+- `Conversation\ContextInstructions`, the context instructions independent of any knowledge source (`ContextRetriever` keeps its constants as aliases), and `Entity\KeywordLanguages`, the allowed keyword languages of a collection without the store package.
+
 ## [0.2.0] - 2026-11-28
 
 ### Added
@@ -48,5 +74,6 @@ Initial public release.
 - `symfony/lock` is required (no longer optional): the creation limit of anonymous conversations, the artifact quota and the `neuron` schedule use `lock.factory`.
 - Suggested: `phpunit/phpunit` for the test helpers in `src/Testing/`, `dmstr/mcp-endpoint-bundle` for the RAG tools, `lexik/jwt-authentication-bundle` for JWT authentication next to capability tokens.
 
+[Unreleased]: https://github.com/dmstr/neuron-ai-bundle/compare/0.2.0...HEAD
 [0.2.0]: https://github.com/dmstr/neuron-ai-bundle/releases/tag/0.2.0
 [0.1.0]: https://github.com/dmstr/neuron-ai-bundle/releases/tag/0.1.0

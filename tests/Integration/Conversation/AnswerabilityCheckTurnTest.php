@@ -25,6 +25,7 @@ use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Support\AgentFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\ConversationConnections;
 use Dmstr\NeuronAiBundle\Tests\Support\StreamTestSupport;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Dmstr\NeuronPgvectorStore\PgVectorStore;
 use NeuronAI\Chat\Messages\AssistantMessage;
 use NeuronAI\Chat\Messages\Usage;
@@ -176,6 +177,7 @@ final class AnswerabilityCheckTurnTest extends ApiTestCase
         return $contents;
     }
 
+    #[Group('knowledge-base')]
     public function testStoredVersionWithoutTheKeysRunsNoCheck(): void
     {
         $configuration = $this->versionConfiguration('legacy', []);
@@ -195,7 +197,7 @@ final class AnswerabilityCheckTurnTest extends ApiTestCase
             } else {
                 $events = $this->events($this->stream($conversation, ['content' => self::QUESTION]));
                 self::assertNotContains(StreamEvent::GATE, self::typesOf($events), $mode);
-                self::assertSame(['input_tokens' => 50, 'output_tokens' => 10, 'cached_input_tokens' => 0, 'reasoning_tokens' => 0], $events[array_key_last($events)]['data']['usage'], $mode);
+                self::assertSame(TestSql::sortKeys(['input_tokens' => 50, 'output_tokens' => 10, 'cached_input_tokens' => 0, 'reasoning_tokens' => 0]), TestSql::sortKeys($events[array_key_last($events)]['data']['usage']), $mode);
             }
 
             self::assertCount(1, $this->requestsSince($marks), $mode.': only the answer call');
@@ -204,6 +206,7 @@ final class AnswerabilityCheckTurnTest extends ApiTestCase
         }
     }
 
+    #[Group('knowledge-base')]
     public function testCheckRefusesTheSyncTurnAfterRetrievalWithoutSources(): void
     {
         $version = $this->publishedVersion('sync');
@@ -219,7 +222,7 @@ final class AnswerabilityCheckTurnTest extends ApiTestCase
             $data = $response->toArray();
             self::assertSame([MessageKind::UNANSWERABLE_REFUSAL, $text, GateClose::REASON_UNANSWERABLE, MessageStatus::COMPLETE], [$data['kind'], $data['content'], $data['closeReason'], $data['status']], $language);
             self::assertSame([], $data['sources'], $language);
-            self::assertSame(self::GATE_USAGE, $data['usage'], $language);
+            self::assertSame(TestSql::sortKeys(self::GATE_USAGE), TestSql::sortKeys($data['usage']), $language);
             self::assertArrayNotHasKey('providerPayload', $data, $language);
             self::assertStringNotContainsString(self::REASON, $response->getContent(), $language);
 
@@ -233,7 +236,7 @@ final class AnswerabilityCheckTurnTest extends ApiTestCase
             $refusal = $records[1];
             self::assertSame([1, GateClose::REASON_UNANSWERABLE, null], [$refusal->getStep(), $refusal->getCloseReason(), $refusal->getFrame()], $language);
             self::assertSame([], $refusal->getSources(), $language);
-            self::assertSame([
+            self::assertSame(TestSql::sortKeys([
                 'step' => 1,
                 'part' => 'gate',
                 'gate' => 'answerability',
@@ -243,7 +246,7 @@ final class AnswerabilityCheckTurnTest extends ApiTestCase
                     'votes' => [['verdict' => 'refuse', 'reason' => self::REASON]],
                     'usage' => ['input_tokens' => 80, 'output_tokens' => 12],
                 ]],
-            ], $refusal->getProviderPayload(), $language);
+            ]), TestSql::sortKeys($refusal->getProviderPayload()), $language);
             self::assertSame([1, 92], [$this->reload($conversation)->getTurnCount(), $this->reload($conversation)->getTokensUsed()], $language);
 
             // The owner's message list shows the refusal, never the reason.
@@ -265,6 +268,7 @@ final class AnswerabilityCheckTurnTest extends ApiTestCase
         self::assertSame([MessageKind::UNANSWERABLE_REFUSAL, self::REFUSAL_DE], [$data['kind'], $data['content']]);
     }
 
+    #[Group('knowledge-base')]
     public function testCheckRefusesTheStreamedTurnWithoutSourcesGateAndDone(): void
     {
         $conversation = $this->agentConversation($this->publishedVersion('stream'), 'en');
@@ -298,6 +302,7 @@ final class AnswerabilityCheckTurnTest extends ApiTestCase
         self::assertSame(92, $this->reload($conversation)->getTokensUsed());
     }
 
+    #[Group('knowledge-base')]
     public function testThreeVotesDecideByStrictMajority(): void
     {
         $version = $this->publishedVersion('votes', [], 3);
@@ -313,7 +318,7 @@ final class AnswerabilityCheckTurnTest extends ApiTestCase
 
         self::assertResponseStatusCodeSame(201);
         self::assertSame([MessageKind::UNANSWERABLE_REFUSAL, self::REFUSAL_DE], [$data['kind'], $data['content']]);
-        self::assertSame(['input_tokens' => 240, 'output_tokens' => 36], array_intersect_key($data['usage'], ['input_tokens' => 0, 'output_tokens' => 0]));
+        self::assertSame(TestSql::sortKeys(['input_tokens' => 240, 'output_tokens' => 36]), TestSql::sortKeys(array_intersect_key($data['usage'], ['input_tokens' => 0, 'output_tokens' => 0])));
         $requests = $this->requestsSince($marks);
         self::assertCount(3, $requests);
         foreach ($requests as $request) {
@@ -336,7 +341,7 @@ final class AnswerabilityCheckTurnTest extends ApiTestCase
 
         self::assertResponseStatusCodeSame(201);
         self::assertSame([MessageKind::TEXT, self::ANSWER, null], [$data['kind'], $data['content'], $data['closeReason']]);
-        self::assertSame(['input_tokens' => 290, 'output_tokens' => 46, 'cached_input_tokens' => 0, 'reasoning_tokens' => 0, 'gates' => ['answerability' => ['input_tokens' => 240, 'output_tokens' => 36]]], $data['usage']);
+        self::assertSame(TestSql::sortKeys(['input_tokens' => 290, 'output_tokens' => 46, 'cached_input_tokens' => 0, 'reasoning_tokens' => 0, 'gates' => ['answerability' => ['input_tokens' => 240, 'output_tokens' => 36]]]), TestSql::sortKeys($data['usage']));
         self::assertCount(4, $this->requestsSince($marks), 'three votes and the answer');
         $records = $this->records($conversation);
         $payload = $records[array_key_last($records)]->getProviderPayload()['gates']['answerability'] ?? [];
@@ -357,12 +362,13 @@ final class AnswerabilityCheckTurnTest extends ApiTestCase
 
         self::assertResponseStatusCodeSame(201);
         self::assertSame([MessageKind::TEXT, self::ANSWER], [$data['kind'], $data['content']]);
-        self::assertSame(['input_tokens' => 50, 'output_tokens' => 10, 'cached_input_tokens' => 0, 'reasoning_tokens' => 0], $data['usage']);
+        self::assertSame(TestSql::sortKeys(['input_tokens' => 50, 'output_tokens' => 10, 'cached_input_tokens' => 0, 'reasoning_tokens' => 0]), TestSql::sortKeys($data['usage']));
         self::assertStringNotContainsString(AnswerabilityCheck::MARKER, (string) json_encode(self::messageContents($this->onlyRequestSince($marks))));
         $records = $this->records($conversation);
         self::assertArrayNotHasKey('gates', $records[array_key_last($records)]->getProviderPayload() ?? []);
     }
 
+    #[Group('knowledge-base')]
     public function testGateCallCarriesThePreviousUserQuestionWithoutRefusedTurns(): void
     {
         $conversation = $this->agentConversation($this->publishedVersion('previous'));
@@ -395,6 +401,7 @@ final class AnswerabilityCheckTurnTest extends ApiTestCase
         self::assertSame(['Welche Wartung braucht die Spindel?', self::ANSWER, 'Und wie oft?'], self::messageContents($requests[2]));
     }
 
+    #[Group('knowledge-base')]
     public function testCheckFailuresFailOpenWithANoteInThePayload(): void
     {
         $version = $this->publishedVersion('fail-open');
@@ -431,7 +438,7 @@ final class AnswerabilityCheckTurnTest extends ApiTestCase
             // after a provider error, the vote and the answer call else.
             self::assertCount('provider' === $case ? 1 : 2, $this->requestsSince($marks), $case);
             if ('unparsable' === $case) {
-                self::assertSame(['input_tokens' => 70, 'output_tokens' => 13, 'cached_input_tokens' => 0, 'reasoning_tokens' => 0, 'gates' => ['answerability' => ['input_tokens' => 20, 'output_tokens' => 3]]], $final->getUsage());
+                self::assertSame(TestSql::sortKeys(['input_tokens' => 70, 'output_tokens' => 13, 'cached_input_tokens' => 0, 'reasoning_tokens' => 0, 'gates' => ['answerability' => ['input_tokens' => 20, 'output_tokens' => 3]]]), TestSql::sortKeys($final->getUsage()));
             }
         }
     }
@@ -543,3 +550,4 @@ final class AnswerabilityCheckTurnTest extends ApiTestCase
         return $conversation;
     }
 }
+// - revised 2026-12-01 (MySQL 8)

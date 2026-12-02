@@ -6,7 +6,6 @@ declare(strict_types=1);
 
 namespace Dmstr\NeuronAiBundle\Entity;
 
-use ApiPlatform\Doctrine\Orm\Filter\SearchFilter;
 use ApiPlatform\Metadata\ApiFilter;
 use ApiPlatform\Metadata\ApiProperty;
 use ApiPlatform\Metadata\ApiResource;
@@ -20,6 +19,7 @@ use ApiPlatform\OpenApi\Model\Operation as OpenApiOperation;
 use Dmstr\ApiConfiguration\Entity\ApiConfiguration;
 use Dmstr\NeuronAiBundle\Entity\Refs\ProviderModel;
 use Dmstr\NeuronAiBundle\Filter\CollectionSearchFilter;
+use Dmstr\NeuronAiBundle\Filter\UuidAwareSearchFilter;
 use Dmstr\NeuronAiBundle\OpenApi\OpenApiTag;
 use Dmstr\NeuronAiBundle\State\CollectionDeleteProcessor;
 use Dmstr\NeuronAiBundle\State\CollectionLockProcessor;
@@ -27,7 +27,6 @@ use Dmstr\NeuronAiBundle\State\CollectionReindexCancelProcessor;
 use Dmstr\NeuronAiBundle\State\CollectionReindexProcessor;
 use Dmstr\NeuronAiBundle\State\CollectionUnlockProcessor;
 use Dmstr\NeuronAiBundle\Validator\ValidEmbeddingModel;
-use Dmstr\NeuronPgvectorStore\PgVectorStore;
 use Dmstr\SymfonyJobQueue\Entity\Job;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
@@ -216,7 +215,7 @@ use Symfony\Component\Validator\Constraints as Assert;
 // Collection tabs of an ApiConfiguration and of a ProviderModel in the admin
 // UI (`?embeddingProviderConnection=<iri>`, `?embeddingProviderModel=<iri>`);
 // without the filter API Platform ignores the parameter and lists all.
-#[ApiFilter(SearchFilter::class, properties: ['name' => 'exact', 'embeddingProviderConnection' => 'exact', 'embeddingProviderModel' => 'exact'])]
+#[ApiFilter(UuidAwareSearchFilter::class, properties: ['name' => 'exact', 'embeddingProviderConnection' => 'exact', 'embeddingProviderModel' => 'exact'])]
 #[ApiFilter(CollectionSearchFilter::class)]
 class Collection
 {
@@ -362,7 +361,7 @@ class Collection
      * Language of the keyword (full-text) part of hybrid retrieval: `german` or `english`, default `german`. A change applies to the next search without a reindex.
      */
     #[ORM\Column(type: Types::STRING, length: 16)]
-    #[Assert\Choice(choices: PgVectorStore::KEYWORD_LANGUAGES)]
+    #[Assert\Choice(choices: KeywordLanguages::ALL)]
     private string $keywordLanguage = 'german';
 
     /**
@@ -737,3 +736,4 @@ class Collection
 // - revised 2026-10-09
 // - revised 2026-10-13
 // - revised 2026-10-13 20:10:00 UTC
+// - revised 2026-12-01 (UuidAwareSearchFilter: UUID relations filter on MySQL as well)

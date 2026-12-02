@@ -12,6 +12,7 @@ use Dmstr\NeuronAiBundle\Provider\ProviderType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\ORM\Event\PreRemoveEventArgs;
+use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 /**
@@ -51,6 +52,12 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
  * answers 409 and never reaches the foreign keys of conversations and
  * collections, which have no cascade and, being NOT NULL, could not be set
  * to null either.
+ *
+ * The connection id is bound through the `uuid` type, and ids read back
+ * are converted with {@see SqlPlatform::uuid()}, so the queries run on
+ * PostgreSQL and MySQL (`BINARY(16)` ids). Only the agent version query
+ * has a MySQL form of its own: the JSON text access and the UUID-to-text
+ * conversion of the catalogue ids differ.
  */
 final class ProviderConnectionDeleteGuard
 {
@@ -108,24 +115,41 @@ final class ProviderConnectionDeleteGuard
      */
     private function agentVersionReferences(string $id, Connection $database): array
     {
-        $rows = $database->fetchAllAssociative(
-            <<<'SQL'
-                SELECT a.slug, v.version_number, v.kind, v.id
-                FROM neuron_agent_version v
-                JOIN neuron_agent a ON a.id = v.agent_id
-                WHERE v.configuration->>'model' IN (
-                        SELECT pm.id::text FROM neuron_provider_model pm WHERE pm.api_configuration_id = :id
-                    )
-                    OR v.configuration->>'connection' = :id
-                ORDER BY a.slug, v.version_number
-                SQL,
-            ['id' => $id],
-        );
+        $rows = SqlPlatform::isMySql($database)
+            // JSON_UNQUOTE() is utf8mb4_bin: the ids compare case-sensitively,
+            // as the text comparison on PostgreSQL does.
+            ? $database->fetchAllAssociative(
+                <<<'SQL'
+                    SELECT a.slug, v.version_number, v.kind, v.id
+                    FROM neuron_agent_version v
+                    JOIN neuron_agent a ON a.id = v.agent_id
+                    WHERE JSON_UNQUOTE(JSON_EXTRACT(v.configuration, '$.model')) IN (
+                            SELECT BIN_TO_UUID(pm.id) FROM neuron_provider_model pm WHERE pm.api_configuration_id = :id
+                        )
+                        OR JSON_UNQUOTE(JSON_EXTRACT(v.configuration, '$.connection')) = :idText
+                    ORDER BY a.slug, v.version_number
+                    SQL,
+                ['id' => $id, 'idText' => $id],
+                ['id' => UuidType::NAME],
+            )
+            : $database->fetchAllAssociative(
+                <<<'SQL'
+                    SELECT a.slug, v.version_number, v.kind, v.id
+                    FROM neuron_agent_version v
+                    JOIN neuron_agent a ON a.id = v.agent_id
+                    WHERE v.configuration->>'model' IN (
+                            SELECT pm.id::text FROM neuron_provider_model pm WHERE pm.api_configuration_id = :id
+                        )
+                        OR v.configuration->>'connection' = :id
+                    ORDER BY a.slug, v.version_number
+                    SQL,
+                ['id' => $id],
+            );
 
         return array_map(
             static fn (array $row): string => AgentVersionKind::PREVIEW->value === $row['kind']
-                ? \sprintf('agent preview of "%s" (/api/agent_versions/%s)', $row['slug'], $row['id'])
-                : \sprintf('agent version %d of "%s" (/api/agent_versions/%s)', $row['version_number'], $row['slug'], $row['id']),
+                ? \sprintf('agent preview of "%s" (/api/agent_versions/%s)', $row['slug'], SqlPlatform::uuid($row['id']))
+                : \sprintf('agent version %d of "%s" (/api/agent_versions/%s)', $row['version_number'], $row['slug'], SqlPlatform::uuid($row['id'])),
             $rows,
         );
     }
@@ -154,7 +178,7 @@ final class ProviderConnectionDeleteGuard
                 LIMIT :limit
                 SQL,
             ['id' => $id, 'limit' => self::MAX_LISTED],
-            ['limit' => ParameterType::INTEGER],
+            ['id' => UuidType::NAME, 'limit' => ParameterType::INTEGER],
         );
         if ([] === $rows) {
             return [];
@@ -162,7 +186,7 @@ final class ProviderConnectionDeleteGuard
 
         // Titles and owners are personal data: name the conversations by IRI only.
         $references = array_map(
-            static fn (array $row): string => \sprintf('conversation /api/conversations/%s', $row['id']),
+            static fn (array $row): string => \sprintf('conversation /api/conversations/%s', SqlPlatform::uuid($row['id'])),
             $rows,
         );
         $total = (int) $rows[0]['total'];
@@ -205,7 +229,7 @@ final class ProviderConnectionDeleteGuard
                 LIMIT :limit
                 SQL,
             ['id' => $id, 'limit' => self::MAX_LISTED],
-            ['limit' => ParameterType::INTEGER],
+            ['id' => UuidType::NAME, 'limit' => ParameterType::INTEGER],
         );
         if ([] === $rows) {
             return [];
@@ -216,7 +240,7 @@ final class ProviderConnectionDeleteGuard
                 '%s "%s" (/api/admin/collections/%s)',
                 \in_array($row['is_current'], [true, 1, '1', 't', 'true'], true) ? 'collection' : 'pending reindex of collection',
                 $row['name'],
-                $row['id'],
+                SqlPlatform::uuid($row['id']),
             ),
             $rows,
         );

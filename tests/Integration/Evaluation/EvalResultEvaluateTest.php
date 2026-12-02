@@ -32,6 +32,7 @@ use Dmstr\NeuronAiBundle\Tests\Kernel\TestHeaderAuthenticator;
 use Dmstr\NeuronAiBundle\Tests\Support\AgentFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\ConversationConnections;
 use Dmstr\NeuronAiBundle\Tests\Support\Port\InMemoryEvaluationSettings;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Dmstr\SymfonyJobQueue\Entity\Job;
 use Dmstr\SymfonyJobQueue\Service\Job\JobProcessorRegistry;
 use Doctrine\DBAL\Connection;
@@ -557,10 +558,10 @@ final class EvalResultEvaluateTest extends ApiTestCase
      */
     private function resultRow(string $id): array
     {
-        $row = $this->dbal()->fetchAssociative('SELECT * FROM neuron_eval_result WHERE id = :id', ['id' => $id]);
+        $row = $this->dbal()->fetchAssociative('SELECT * FROM neuron_eval_result WHERE id = :id', ['id' => $id], ['id' => TestSql::UUID]);
         self::assertIsArray($row, 'Result '.$id.' is missing.');
 
-        return $row;
+        return TestSql::uuidColumns($row, 'id', 'eval_run_id', 'eval_question_id', 'conversation_id', 'evaluation_id');
     }
 
     /**
@@ -576,10 +577,10 @@ final class EvalResultEvaluateTest extends ApiTestCase
      */
     private function evaluationRow(string $id): array
     {
-        $row = $this->dbal()->fetchAssociative('SELECT * FROM neuron_evaluation WHERE id = :id', ['id' => $id]);
+        $row = $this->dbal()->fetchAssociative('SELECT * FROM neuron_evaluation WHERE id = :id', ['id' => $id], ['id' => TestSql::UUID]);
         self::assertIsArray($row, 'Evaluation '.$id.' is missing.');
 
-        return $row;
+        return TestSql::uuidColumns($row, 'id', 'eval_result_id', 'judge_agent_version_id', 'provider_model_id');
     }
 
     /**
@@ -588,14 +589,14 @@ final class EvalResultEvaluateTest extends ApiTestCase
     private function suggestionRows(string $evaluationId): array
     {
         /** @var list<array<string, mixed>> $rows */
-        $rows = $this->dbal()->fetchAllAssociative('SELECT * FROM neuron_suggestion WHERE evaluation_id = :id ORDER BY created_at, category', ['id' => $evaluationId]);
+        $rows = $this->dbal()->fetchAllAssociative('SELECT * FROM neuron_suggestion WHERE evaluation_id = :id ORDER BY created_at, category', ['id' => $evaluationId], ['id' => TestSql::UUID]);
 
-        return $rows;
+        return array_map(static fn (array $row): array => TestSql::uuidColumns($row, 'id', 'evaluation_id'), $rows);
     }
 
     private function evaluationCount(string $resultId): int
     {
-        return (int) $this->dbal()->fetchOne('SELECT COUNT(*) FROM neuron_evaluation WHERE eval_result_id = :id', ['id' => $resultId]);
+        return (int) $this->dbal()->fetchOne('SELECT COUNT(*) FROM neuron_evaluation WHERE eval_result_id = :id', ['id' => $resultId], ['id' => TestSql::UUID]);
     }
 
     private function entityManager(): EntityManagerInterface
@@ -628,11 +629,11 @@ final class EvalResultEvaluateTest extends ApiTestCase
         $connection = static::getContainer()->get('doctrine.dbal.default_connection');
         $questions = ['prefix' => self::PREFIX.'%'];
 
-        $connection->executeStatement('DELETE FROM neuron_eval_result WHERE eval_question_id IN (SELECT id FROM neuron_eval_question WHERE key LIKE :prefix)', $questions);
-        $connection->executeStatement('DELETE FROM neuron_eval_question WHERE key LIKE :prefix', $questions);
-        foreach ($connection->fetchFirstColumn('SELECT id FROM neuron_conversation WHERE owner_subject LIKE :prefix', $questions) as $id) {
-            $connection->executeStatement('DELETE FROM dmstr_log_entries WHERE object_class = :class AND object_id = :id', ['class' => Conversation::class, 'id' => (string) $id]);
-            $connection->executeStatement('DELETE FROM neuron_conversation WHERE id = :id', ['id' => (string) $id]);
+        $connection->executeStatement('DELETE FROM neuron_eval_result WHERE eval_question_id IN (SELECT id FROM neuron_eval_question WHERE neuron_eval_question.key LIKE :prefix)', $questions);
+        $connection->executeStatement('DELETE FROM neuron_eval_question WHERE neuron_eval_question.key LIKE :prefix', $questions);
+        foreach (TestSql::uuids($connection->fetchFirstColumn('SELECT id FROM neuron_conversation WHERE owner_subject LIKE :prefix', $questions)) as $id) {
+            $connection->executeStatement('DELETE FROM dmstr_log_entries WHERE object_class = :class AND object_id = :id', ['class' => Conversation::class, 'id' => $id]);
+            $connection->delete('neuron_conversation', ['id' => $id], ['id' => TestSql::UUID]);
         }
         $connection->executeStatement('DELETE FROM dmstr_job WHERE type = :type', ['type' => EvalResultEvaluateJobProcessor::JOB_TYPE]);
         static::ensureKernelShutdown();
@@ -640,3 +641,5 @@ final class EvalResultEvaluateTest extends ApiTestCase
         AgentFixtures::cleanUp();
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

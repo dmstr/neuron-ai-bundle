@@ -25,6 +25,8 @@ use Dmstr\NeuronAiBundle\Tests\Support\AgentFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\AnonymousFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\ConversationConnections;
 use Dmstr\NeuronAiBundle\Tests\Support\StreamTestSupport;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
+use Doctrine\DBAL\Types\Types;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use Symfony\Component\Uid\Uuid;
@@ -120,7 +122,7 @@ final class UserTurnLimitTest extends ApiTestCase
             array_map(static fn (Message $m): array => [$m->getKind(), $m->getStep(), $m->getCloseReason()], $records),
         );
         self::assertSame(ForcedClose::turnLimitReason(3), $records[1]->getContent());
-        self::assertSame(['step' => 1, 'part' => 'limit', 'limit' => 'user_turns'], $records[1]->getProviderPayload());
+        self::assertSame(TestSql::sortKeys(['step' => 1, 'part' => 'limit', 'limit' => 'user_turns']), TestSql::sortKeys($records[1]->getProviderPayload()));
         self::assertSame([3, ConversationStatus::CLOSED, Conversation::CLOSE_REASON_USER_TURN_LIMIT], $this->counters($conversation));
 
         $this->assertRefused($conversation);
@@ -164,8 +166,8 @@ final class UserTurnLimitTest extends ApiTestCase
         self::assertSame([3, ConversationStatus::CLOSED, Conversation::CLOSE_REASON_USER_TURN_LIMIT], $this->counters($conversation));
 
         // The closed conversation's stream is still replayed.
-        self::assertSame($events, $this->events($this->resume($conversation)));
-        self::assertSame(\array_slice($events, 2), $this->events($this->resume($conversation, (string) $events[1]['id'])));
+        self::assertSame(TestSql::sortKeys($events), TestSql::sortKeys($this->events($this->resume($conversation))));
+        self::assertSame(TestSql::sortKeys(\array_slice($events, 2)), TestSql::sortKeys($this->events($this->resume($conversation, (string) $events[1]['id']))));
 
         $this->assertRefused($conversation);
     }
@@ -350,7 +352,7 @@ final class UserTurnLimitTest extends ApiTestCase
     {
         $version = $this->agentVersion('disabled', null);
         $conversation = $this->limited(2, version: $version);
-        $this->dbal()->executeStatement('UPDATE neuron_agent SET enabled = false WHERE id = :id', ['id' => $version->getAgent()->getId()->toRfc4122()]);
+        $this->dbal()->update('neuron_agent', ['enabled' => false], ['id' => $version->getAgent()->getId()], ['enabled' => Types::BOOLEAN, 'id' => TestSql::UUID]);
         $this->entityManager()->clear();
         $this->factory()->queueAnswer('Trotzdem');
 
@@ -437,7 +439,7 @@ final class UserTurnLimitTest extends ApiTestCase
         $id = (string) $conversation->getId();
         $this->conversationIds[] = $id;
 
-        $this->dbal()->executeStatement('UPDATE neuron_conversation SET max_user_turns = :max WHERE id = :id', ['max' => $maxUserTurns, 'id' => $id]);
+        $this->dbal()->executeStatement('UPDATE neuron_conversation SET max_user_turns = :max WHERE id = :id', ['max' => $maxUserTurns, 'id' => $id], ['id' => TestSql::UUID]);
         $this->entityManager()->clear();
 
         return [$id, $token];
@@ -449,7 +451,7 @@ final class UserTurnLimitTest extends ApiTestCase
      */
     private function setCounters(Conversation $conversation, int $turnCount): void
     {
-        $this->dbal()->executeStatement('UPDATE neuron_conversation SET turn_count = :count WHERE id = :id', ['count' => $turnCount, 'id' => (string) $conversation->getId()]);
+        $this->dbal()->executeStatement('UPDATE neuron_conversation SET turn_count = :count WHERE id = :id', ['count' => $turnCount, 'id' => $conversation->getId()], ['id' => TestSql::UUID]);
         $this->entityManager()->clear();
     }
 
@@ -570,3 +572,4 @@ final class UserTurnLimitTest extends ApiTestCase
         return $records;
     }
 }
+// - revised 2026-12-01 (MySQL 8)

@@ -91,6 +91,7 @@ final class AgentAuditTest extends ApiTestCase
         self::assertSame(['create', 'update'], array_column($this->trail($id), 0));
     }
 
+    #[Group('knowledge-base')]
     public function testRejectedRequestsAreNotAudited(): void
     {
         $id = AgentFixtures::createAgent('rejected');

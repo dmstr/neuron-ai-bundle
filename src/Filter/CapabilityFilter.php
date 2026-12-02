@@ -9,6 +9,7 @@ namespace Dmstr\NeuronAiBundle\Filter;
 use ApiPlatform\Doctrine\Orm\Filter\AbstractFilter;
 use ApiPlatform\Doctrine\Orm\Util\QueryNameGeneratorInterface;
 use ApiPlatform\Metadata\Operation;
+use Dmstr\NeuronAiBundle\Doctrine\SqlPlatform;
 use Dmstr\NeuronAiBundle\Entity\Refs\ProviderModel;
 use Doctrine\ORM\QueryBuilder;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
@@ -19,9 +20,11 @@ use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
  * Models with unknown capabilities (null) never match.
  *
  * Values are checked against {@see ProviderModel::CAPABILITIES}; an unknown
- * value is a 400. DQL has no jsonb containment, so the filter runs a DBAL
- * pre-query (`capabilities @> CAST(:caps AS jsonb)`) and restricts the
- * query to the matching ids; no match short-circuits to an empty result.
+ * value is a 400. DQL has no JSON containment, so the filter runs a DBAL
+ * pre-query (`capabilities @> CAST(:caps AS jsonb)` on PostgreSQL,
+ * `JSON_CONTAINS(capabilities, CAST(:caps AS JSON))` on MySQL) and
+ * restricts the query to the matching ids; no match short-circuits to an
+ * empty result.
  *
  * Attached with `#[ApiFilter(CapabilityFilter::class)]`, which lets API
  * Platform create and autowire the filter service; it is not registered
@@ -42,8 +45,11 @@ final class CapabilityFilter extends AbstractFilter
             return;
         }
 
-        $ids = $queryBuilder->getEntityManager()->getConnection()->fetchFirstColumn(
-            'SELECT id FROM neuron_provider_model WHERE capabilities @> CAST(:caps AS jsonb)',
+        $connection = $queryBuilder->getEntityManager()->getConnection();
+        $ids = $connection->fetchFirstColumn(
+            SqlPlatform::isMySql($connection)
+                ? 'SELECT id FROM neuron_provider_model WHERE JSON_CONTAINS(capabilities, CAST(:caps AS JSON))'
+                : 'SELECT id FROM neuron_provider_model WHERE capabilities @> CAST(:caps AS jsonb)',
             ['caps' => json_encode($capabilities, \JSON_THROW_ON_ERROR)],
         );
 
@@ -57,7 +63,7 @@ final class CapabilityFilter extends AbstractFilter
         $parameter = $queryNameGenerator->generateParameterName(self::PARAMETER);
         $queryBuilder
             ->andWhere(\sprintf('%s.id IN (:%s)', $alias, $parameter))
-            ->setParameter($parameter, array_map('strval', $ids));
+            ->setParameter($parameter, SqlPlatform::uuidList($connection, $ids), SqlPlatform::UUID_LIST);
     }
 
     public function getDescription(string $resourceClass): array

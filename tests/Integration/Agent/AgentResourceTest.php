@@ -10,6 +10,7 @@ use Dmstr\NeuronAiBundle\Entity\Agent;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestHeaderAuthenticator;
 use Dmstr\NeuronAiBundle\Tests\Support\AgentFixtures;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use PHPUnit\Framework\Attributes\Group;
 use Symfony\Component\Uid\Uuid;
 
@@ -103,12 +104,13 @@ final class AgentResourceTest extends AgentFixtures
         self::assertResponseStatusCodeSame(200);
 
         self::assertFalse(self::request('GET', self::AGENTS.'/'.$id, self::USER)->toArray()['enabled']);
-        self::assertFalse((bool) self::dbal()->fetchOne('SELECT enabled FROM neuron_agent WHERE id = :id', ['id' => $id]));
+        self::assertFalse(TestSql::bool(self::dbal()->fetchOne('SELECT enabled FROM neuron_agent WHERE id = :id', ['id' => $id], ['id' => TestSql::UUID])));
 
         $filtered = self::request('GET', self::AGENTS.'?enabled=false&slug='.self::PREFIX.'disabled', self::USER)->toArray();
         self::assertSame([$id], array_column($filtered['hydra:member'], 'id'));
     }
 
+    #[Group('knowledge-base')]
     public function testTwoPublishesNumberTheVersionsAndFreezeTheReferences(): void
     {
         $docs = self::collection('docs');
@@ -178,7 +180,7 @@ final class AgentResourceTest extends AgentFixtures
         }
 
         self::assertSame($rows, [self::versionRow($first['id']), self::versionRow($second['id'])]);
-        self::assertSame(2, (int) self::dbal()->fetchOne('SELECT COUNT(*) FROM neuron_agent_version WHERE agent_id = :id', ['id' => $id]));
+        self::assertSame(2, (int) self::dbal()->fetchOne('SELECT COUNT(*) FROM neuron_agent_version WHERE agent_id = :id', ['id' => $id], ['id' => TestSql::UUID]));
     }
 
     public function testRollbackToAVersionOfAnotherAgentIsRejected(): void
@@ -291,3 +293,5 @@ final class AgentResourceTest extends AgentFixtures
         self::assertContains('slug', self::violationPaths($response));
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

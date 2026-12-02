@@ -6,7 +6,9 @@ declare(strict_types=1);
 
 namespace Dmstr\NeuronAiBundle\Migrations;
 
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Schema\Schema;
+use Doctrine\DBAL\Types\Types;
 use Doctrine\Migrations\AbstractMigration;
 
 /**
@@ -24,19 +26,30 @@ final class Version20260930213000 extends AbstractMigration
 
     public function up(Schema $schema): void
     {
-        $this->addSql('CREATE TABLE neuron_mcp_tool (id UUID NOT NULL, api_configuration_id UUID NOT NULL, name VARCHAR(190) NOT NULL, description TEXT DEFAULT NULL, input_schema JSON DEFAULT NULL, synced_at TIMESTAMP(0) WITH TIME ZONE NOT NULL, last_error TEXT DEFAULT NULL, created_at TIMESTAMP(0) WITH TIME ZONE NOT NULL, updated_at TIMESTAMP(0) WITH TIME ZONE NOT NULL, PRIMARY KEY(id))');
-        $this->addSql('CREATE UNIQUE INDEX uniq_neuron_mcp_tool_api_configuration_name ON neuron_mcp_tool (api_configuration_id, name)');
-        $this->addSql('CREATE INDEX idx_neuron_mcp_tool_api_configuration ON neuron_mcp_tool (api_configuration_id)');
-        $this->addSql("COMMENT ON COLUMN neuron_mcp_tool.id IS '(DC2Type:uuid)'");
-        $this->addSql("COMMENT ON COLUMN neuron_mcp_tool.api_configuration_id IS '(DC2Type:uuid)'");
-        $this->addSql("COMMENT ON COLUMN neuron_mcp_tool.synced_at IS '(DC2Type:datetimetz_immutable)'");
-        $this->addSql("COMMENT ON COLUMN neuron_mcp_tool.created_at IS '(DC2Type:datetimetz_immutable)'");
-        $this->addSql("COMMENT ON COLUMN neuron_mcp_tool.updated_at IS '(DC2Type:datetimetz_immutable)'");
-        $this->addSql('ALTER TABLE neuron_mcp_tool ADD CONSTRAINT FK_FFC5E057316D888C FOREIGN KEY (api_configuration_id) REFERENCES dmstr_api_configuration (id) ON DELETE CASCADE NOT DEFERRABLE INITIALLY IMMEDIATE');
+        $table = $schema->createTable('neuron_mcp_tool');
+        $table->addColumn('id', 'uuid');
+        $table->addColumn('api_configuration_id', 'uuid');
+        $table->addColumn('name', Types::STRING, ['length' => 190]);
+        $table->addColumn('description', Types::TEXT, ['notnull' => false]);
+        $table->addColumn('input_schema', Types::JSON, ['notnull' => false]);
+        $table->addColumn('synced_at', Types::DATETIMETZ_IMMUTABLE);
+        $table->addColumn('last_error', Types::TEXT, ['notnull' => false]);
+        $table->addColumn('created_at', Types::DATETIMETZ_IMMUTABLE);
+        $table->addColumn('updated_at', Types::DATETIMETZ_IMMUTABLE);
+        $table->setPrimaryKey(['id']);
+        $table->addUniqueIndex(['api_configuration_id', 'name'], 'uniq_neuron_mcp_tool_api_configuration_name');
+        $table->addIndex(['api_configuration_id'], 'idx_neuron_mcp_tool_api_configuration');
+        $table->addForeignKeyConstraint('dmstr_api_configuration', ['api_configuration_id'], ['id'], ['onDelete' => 'CASCADE'], 'FK_FFC5E057316D888C');
     }
 
     public function down(Schema $schema): void
     {
-        $this->addSql('DROP TABLE neuron_mcp_tool');
+        $schema->dropTable('neuron_mcp_tool');
+    }
+
+    public function isTransactional(): bool
+    {
+        // DDL commits implicitly on MySQL.
+        return !$this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform;
     }
 }

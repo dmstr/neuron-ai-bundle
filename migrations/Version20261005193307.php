@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace Dmstr\NeuronAiBundle\Migrations;
 
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
@@ -32,19 +33,27 @@ final class Version20261005193307 extends AbstractMigration
 
     public function up(Schema $schema): void
     {
-        $this->addSql('ALTER TABLE neuron_conversation ADD provider_connection_id UUID DEFAULT NULL');
-        $this->addSql("COMMENT ON COLUMN neuron_conversation.provider_connection_id IS '(DC2Type:uuid)'");
-        $this->addSql('CREATE INDEX IDX_604506E2B853863C ON neuron_conversation (provider_connection_id)');
-        $this->addSql('ALTER TABLE neuron_conversation ADD CONSTRAINT FK_604506E2B853863C FOREIGN KEY (provider_connection_id) REFERENCES dmstr_api_configuration (id) NOT DEFERRABLE INITIALLY IMMEDIATE');
-        $this->addSql('ALTER TABLE neuron_message ADD connection_id UUID DEFAULT NULL');
-        $this->addSql("COMMENT ON COLUMN neuron_message.connection_id IS '(DC2Type:uuid)'");
+        $conversation = $schema->getTable('neuron_conversation');
+        $conversation->addColumn('provider_connection_id', 'uuid', ['notnull' => false]);
+        $conversation->addIndex(['provider_connection_id'], 'IDX_604506E2B853863C');
+        $conversation->addForeignKeyConstraint('dmstr_api_configuration', ['provider_connection_id'], ['id'], [], 'FK_604506E2B853863C');
+
+        $schema->getTable('neuron_message')->addColumn('connection_id', 'uuid', ['notnull' => false]);
     }
 
     public function down(Schema $schema): void
     {
-        $this->addSql('ALTER TABLE neuron_message DROP connection_id');
-        $this->addSql('ALTER TABLE neuron_conversation DROP CONSTRAINT FK_604506E2B853863C');
-        $this->addSql('DROP INDEX IDX_604506E2B853863C');
-        $this->addSql('ALTER TABLE neuron_conversation DROP provider_connection_id');
+        $schema->getTable('neuron_message')->dropColumn('connection_id');
+
+        $conversation = $schema->getTable('neuron_conversation');
+        $conversation->removeForeignKey('FK_604506E2B853863C');
+        $conversation->dropIndex('IDX_604506E2B853863C');
+        $conversation->dropColumn('provider_connection_id');
+    }
+
+    public function isTransactional(): bool
+    {
+        // DDL commits implicitly on MySQL.
+        return !$this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform;
     }
 }

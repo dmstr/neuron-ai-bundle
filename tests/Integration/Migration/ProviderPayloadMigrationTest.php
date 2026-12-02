@@ -12,12 +12,10 @@ use Dmstr\NeuronAiBundle\Entity\Conversation;
 use Dmstr\NeuronAiBundle\Entity\Message;
 use Dmstr\NeuronAiBundle\Entity\Refs\ProviderModel;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
+use Dmstr\NeuronAiBundle\Tests\Support\MigrationRunnerTrait;
 use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\Schema\Schema;
-use Doctrine\Migrations\AbstractMigration;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\Group;
-use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
 /**
@@ -37,10 +35,17 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
  * The json column is rewritten through jsonb, so the comparison ignores the
  * key order of objects. Everything runs in a transaction that tearDown()
  * rolls back.
+ *
+ * Group `postgresql`: up() and down() do nothing on MySQL (payloads in the
+ * 3.x shape exist only in databases that ran on PostgreSQL), so a run on
+ * MySQL excludes the test.
  */
 #[Group('database')]
+#[Group('postgresql')]
 final class ProviderPayloadMigrationTest extends KernelTestCase
 {
+    use MigrationRunnerTrait;
+
     private const string MIGRATION = 'Dmstr\\NeuronAiBundle\\Migrations\\Version20261014120000';
 
     private const string PREFIX = 'test-provider-payload-migration-';
@@ -132,7 +137,7 @@ final class ProviderPayloadMigrationTest extends KernelTestCase
         ]);
         $before = [$toolCallStep => $this->payload($toolCallStep), $user => $this->payload($user), $toolCall => $this->payload($toolCall)];
 
-        $this->migrate('up');
+        $this->runMigration(self::MIGRATION, 'up');
 
         $message = $this->payload($toolCallStep)['message'];
         self::assertEquals(['stop_reason' => 'tool_use', 'citations' => [['source' => 'doc-1']]], $message['__meta']);
@@ -149,7 +154,7 @@ final class ProviderPayloadMigrationTest extends KernelTestCase
         self::assertEquals(['result' => '[{"type":"text","text":"three hits"}]'] + self::TOOL_4X, $tool);
         self::assertSame(1, $this->payload($toolCall)['step']);
 
-        $this->migrate('down');
+        $this->runMigration(self::MIGRATION, 'down');
 
         foreach ($before as $id => $payload) {
             self::assertEquals($payload, $this->payload($id), 'down() restores the 3.x shape.');
@@ -171,12 +176,12 @@ final class ProviderPayloadMigrationTest extends KernelTestCase
         $textBefore = $this->payload($text);
         $toolBefore = $this->payload($toolCall);
 
-        $this->migrate('up');
+        $this->runMigration(self::MIGRATION, 'up');
 
         self::assertEquals($textBefore, $this->payload($text));
         self::assertEquals($toolBefore, $this->payload($toolCall));
 
-        $this->migrate('down');
+        $this->runMigration(self::MIGRATION, 'down');
 
         self::assertEquals(['role' => 'assistant', '__id' => $message4x['__id'], 'content' => $message4x['content'], 'stop_reason' => 'end_turn'], $this->payload($text)['message']);
         $tool = $this->payload($toolCall)['tool'];
@@ -185,23 +190,6 @@ final class ProviderPayloadMigrationTest extends KernelTestCase
         self::assertEquals($blocks, json_decode($tool['result'], true));
         foreach (['deferred', 'approval', 'approvalReason', 'rejectReason'] as $key) {
             self::assertArrayNotHasKey($key, $tool);
-        }
-    }
-
-    /**
-     * Runs the statements of the migration's up() or down().
-     */
-    private function migrate(string $direction): void
-    {
-        require_once \dirname(__DIR__, 3).'/migrations/Version20261014120000.php';
-        $class = self::MIGRATION;
-        /** @var AbstractMigration $migration */
-        $migration = new $class($this->connection, new NullLogger());
-        $migration->{$direction}(new Schema());
-
-        self::assertNotEmpty($migration->getSql());
-        foreach ($migration->getSql() as $query) {
-            $this->connection->executeStatement($query->getStatement(), $query->getParameters(), $query->getTypes());
         }
     }
 
@@ -251,3 +239,5 @@ final class ProviderPayloadMigrationTest extends KernelTestCase
         return json_decode($json, true, 512, \JSON_THROW_ON_ERROR);
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

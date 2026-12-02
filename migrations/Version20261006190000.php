@@ -6,6 +6,8 @@ declare(strict_types=1);
 
 namespace Dmstr\NeuronAiBundle\Migrations;
 
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
@@ -25,11 +27,47 @@ final class Version20261006190000 extends AbstractMigration
 
     public function up(Schema $schema): void
     {
-        $this->addSql('ALTER TABLE neuron_agent RENAME COLUMN draft TO candidate');
+        $platform = $this->connection->getDatabasePlatform();
+
+        // SQL on both platforms: the schema diff cannot rename a column (it
+        // would drop and add it, losing the content).
+        if ($platform instanceof PostgreSQLPlatform) {
+            $this->addSql('ALTER TABLE neuron_agent RENAME COLUMN draft TO candidate');
+
+            return;
+        }
+
+        if ($platform instanceof AbstractMySQLPlatform) {
+            $this->addSql('ALTER TABLE neuron_agent RENAME COLUMN draft TO candidate');
+
+            return;
+        }
+
+        $this->abortIf(true, 'Unsupported database platform '.$platform::class.'.');
     }
 
     public function down(Schema $schema): void
     {
-        $this->addSql('ALTER TABLE neuron_agent RENAME COLUMN candidate TO draft');
+        $platform = $this->connection->getDatabasePlatform();
+
+        if ($platform instanceof PostgreSQLPlatform) {
+            $this->addSql('ALTER TABLE neuron_agent RENAME COLUMN candidate TO draft');
+
+            return;
+        }
+
+        if ($platform instanceof AbstractMySQLPlatform) {
+            $this->addSql('ALTER TABLE neuron_agent RENAME COLUMN candidate TO draft');
+
+            return;
+        }
+
+        $this->abortIf(true, 'Unsupported database platform '.$platform::class.'.');
+    }
+
+    public function isTransactional(): bool
+    {
+        // DDL commits implicitly on MySQL.
+        return !$this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform;
     }
 }

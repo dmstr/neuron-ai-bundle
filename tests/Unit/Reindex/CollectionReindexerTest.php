@@ -17,6 +17,7 @@ use Dmstr\NeuronAiBundle\Testing\FakeProviderFactory;
 use Dmstr\NeuronAiBundle\Testing\ProviderConnectionFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\ReindexTestTrait;
 use NeuronAI\RAG\Embeddings\EmbeddingsProviderInterface;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -26,6 +27,7 @@ use PHPUnit\Framework\TestCase;
  * names the connection and whose registered name is the label (another
  * connection only with another label).
  */
+#[Group('knowledge-base')]
 final class CollectionReindexerTest extends TestCase
 {
     use ReindexTestTrait;

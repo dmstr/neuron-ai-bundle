@@ -32,6 +32,7 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
  * past the lock listener.
  */
 #[Group('database')]
+#[Group('knowledge-base')]
 class CollectionLockTest extends ApiTestCase
 {
     use ProviderModelFixtureTrait;

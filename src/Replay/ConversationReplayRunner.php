@@ -16,6 +16,7 @@ use Doctrine\Persistence\ManagerRegistry;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Symfony\Component\Uid\Uuid;
 
@@ -237,6 +238,7 @@ final class ConversationReplayRunner
         $row = $this->entityManager->getConnection()->fetchAssociative(
             'SELECT cancel_requested_at FROM neuron_conversation_replay WHERE id = :id',
             ['id' => $replayId->toRfc4122()],
+            ['id' => UuidType::NAME],
         );
         if (false === $row) {
             return null;

@@ -6,7 +6,9 @@ declare(strict_types=1);
 
 namespace Dmstr\NeuronAiBundle\Migrations;
 
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Schema\Schema;
+use Doctrine\DBAL\Types\Types;
 use Doctrine\Migrations\AbstractMigration;
 
 final class Version20260930054249 extends AbstractMigration
@@ -18,15 +20,26 @@ final class Version20260930054249 extends AbstractMigration
 
     public function up(Schema $schema): void
     {
-        $this->addSql('CREATE TABLE neuron_collection (id UUID NOT NULL, name VARCHAR(190) NOT NULL, description TEXT DEFAULT NULL, embedding_model VARCHAR(190) NOT NULL, embedding_dimension INT NOT NULL, created_at TIMESTAMP(0) WITH TIME ZONE NOT NULL, updated_at TIMESTAMP(0) WITH TIME ZONE NOT NULL, PRIMARY KEY(id))');
-        $this->addSql('CREATE UNIQUE INDEX uniq_neuron_collection_name ON neuron_collection (name)');
-        $this->addSql("COMMENT ON COLUMN neuron_collection.id IS '(DC2Type:uuid)'");
-        $this->addSql("COMMENT ON COLUMN neuron_collection.created_at IS '(DC2Type:datetimetz_immutable)'");
-        $this->addSql("COMMENT ON COLUMN neuron_collection.updated_at IS '(DC2Type:datetimetz_immutable)'");
+        $table = $schema->createTable('neuron_collection');
+        $table->addColumn('id', 'uuid');
+        $table->addColumn('name', Types::STRING, ['length' => 190]);
+        $table->addColumn('description', Types::TEXT, ['notnull' => false]);
+        $table->addColumn('embedding_model', Types::STRING, ['length' => 190]);
+        $table->addColumn('embedding_dimension', Types::INTEGER);
+        $table->addColumn('created_at', Types::DATETIMETZ_IMMUTABLE);
+        $table->addColumn('updated_at', Types::DATETIMETZ_IMMUTABLE);
+        $table->setPrimaryKey(['id']);
+        $table->addUniqueIndex(['name'], 'uniq_neuron_collection_name');
     }
 
     public function down(Schema $schema): void
     {
-        $this->addSql('DROP TABLE neuron_collection');
+        $schema->dropTable('neuron_collection');
+    }
+
+    public function isTransactional(): bool
+    {
+        // DDL commits implicitly on MySQL.
+        return !$this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform;
     }
 }

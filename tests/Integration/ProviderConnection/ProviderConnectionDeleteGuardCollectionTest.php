@@ -37,6 +37,7 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
  * entries cascade with their connection).
  */
 #[Group('database')]
+#[Group('knowledge-base')]
 final class ProviderConnectionDeleteGuardCollectionTest extends ApiTestCase
 {
     use ProviderModelFixtureTrait;

@@ -6,6 +6,8 @@ declare(strict_types=1);
 
 namespace Dmstr\NeuronAiBundle\Migrations;
 
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
@@ -32,11 +34,26 @@ final class Version20261007193253 extends AbstractMigration
 
     public function up(Schema $schema): void
     {
+        $platform = $this->connection->getDatabasePlatform();
+        $this->abortIf(!$platform instanceof PostgreSQLPlatform && !$platform instanceof AbstractMySQLPlatform, 'Unsupported database platform '.$platform::class.'.');
+
+        if ($platform instanceof AbstractMySQLPlatform) {
+            // Nothing on MySQL: connections with num_ctx were written
+            // while the bundle ran on PostgreSQL only.
+            return;
+        }
+
         $this->addSql("UPDATE dmstr_api_configuration SET config_json = (config_json::jsonb - 'num_ctx')::json WHERE type = 'ollama' AND jsonb_exists(config_json::jsonb, 'num_ctx')");
     }
 
     public function down(Schema $schema): void
     {
         // The removed values are gone; an empty down keeps the chain usable.
+    }
+
+    public function isTransactional(): bool
+    {
+        // DDL commits implicitly on MySQL.
+        return !$this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform;
     }
 }

@@ -44,6 +44,7 @@ use PHPUnit\Framework\Attributes\Group;
  * kernel with a new factory). Needs the migrated test database (CI only).
  */
 #[Group('database')]
+#[Group('knowledge-base')]
 final class RetrievalOnlyRunTest extends ApiTestCase
 {
     use EvalRunTestTrait;

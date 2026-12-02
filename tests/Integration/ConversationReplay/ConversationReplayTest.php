@@ -28,9 +28,11 @@ use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestHeaderAuthenticator;
 use Dmstr\NeuronAiBundle\Tests\Support\AgentFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\ConversationConnections;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Dmstr\SymfonyJobQueue\Entity\Job;
 use Dmstr\SymfonyJobQueue\Service\Job\JobProcessorRegistry;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\ParameterType;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\Group;
 use Symfony\Component\Uid\Uuid;
@@ -184,10 +186,10 @@ final class ConversationReplayTest extends ApiTestCase
         // As if the worker died after the first turn: the later records are
         // gone, the replay is still running.
         $id = $replay['id'];
-        $second = (int) $this->dbal()->fetchOne("SELECT MIN(sequence) FROM neuron_message WHERE conversation_id = :id AND role = 'user' AND sequence > 1", ['id' => $id]);
-        $this->dbal()->executeStatement('DELETE FROM neuron_message WHERE conversation_id = :id AND sequence >= :sequence', ['id' => $id, 'sequence' => $second]);
-        $this->dbal()->executeStatement("UPDATE neuron_conversation SET next_sequence = :sequence, turn_count = 1, status = 'active', closed_at = NULL, close_reason = NULL WHERE id = :id", ['id' => $id, 'sequence' => $second]);
-        $this->dbal()->executeStatement("UPDATE neuron_conversation_replay SET status = 'running', finished_at = NULL, turns_replayed = 1 WHERE id = :id", ['id' => $id]);
+        $second = (int) $this->dbal()->fetchOne("SELECT MIN(sequence) FROM neuron_message WHERE conversation_id = :id AND role = 'user' AND sequence > 1", ['id' => $id], ['id' => TestSql::UUID]);
+        $this->dbal()->executeStatement('DELETE FROM neuron_message WHERE conversation_id = :id AND sequence >= :sequence', ['id' => $id, 'sequence' => $second], ['id' => TestSql::UUID]);
+        $this->dbal()->executeStatement("UPDATE neuron_conversation SET next_sequence = :sequence, turn_count = 1, status = 'active', closed_at = NULL, close_reason = NULL WHERE id = :id", ['id' => $id, 'sequence' => $second], ['id' => TestSql::UUID]);
+        $this->dbal()->executeStatement("UPDATE neuron_conversation_replay SET status = 'running', finished_at = NULL, turns_replayed = 1 WHERE id = :id", ['id' => $id], ['id' => TestSql::UUID]);
 
         $job = $this->runJob($replay['jobId']);
 
@@ -213,16 +215,16 @@ final class ConversationReplayTest extends ApiTestCase
         $replay = $this->triggered((string) $source->getId(), ['targetVersion' => (string) $older->getId(), 'variables' => ['customer' => 'Globex']]);
         self::assertSame('/api/agent_versions/'.$older->getId(), $replay['targetVersion']);
         self::assertSame(['variables' => ['customer' => 'Globex']], $replay['overrides']);
-        self::assertSame(['customer' => 'Globex'], json_decode((string) $this->conversationRow($replay['id'])['variables'], true));
+        self::assertSame(['customer' => 'Globex'], TestSql::json($this->conversationRow($replay['id'])['variables']));
 
         // Omitted: the source variables apply.
         $copied = $this->triggered((string) $source->getId(), ['targetVersion' => (string) $older->getId()]);
         self::assertNull($copied['overrides'] ?? null);
-        self::assertSame(['customer' => 'ACME'], json_decode((string) $this->conversationRow($copied['id'])['variables'], true));
+        self::assertSame(['customer' => 'ACME'], TestSql::json($this->conversationRow($copied['id'])['variables']));
 
         $this->runJob($replay['jobId']);
         self::assertSame(ConversationReplayStatus::COMPLETED, $this->replayRow($replay['id'])['status']);
-        self::assertSame(['customer' => 'ACME'], json_decode((string) $this->conversationRow((string) $source->getId())['variables'], true));
+        self::assertSame(['customer' => 'ACME'], TestSql::json($this->conversationRow((string) $source->getId())['variables']));
     }
 
     public function testRefusalsAnswer422WithoutAStoredReplay(): void
@@ -232,7 +234,6 @@ final class ConversationReplayTest extends ApiTestCase
             'instructions' => ['de' => 'Kunde: {{customer}}.'],
             'startSchema' => ['type' => 'object', 'properties' => ['customer' => ['type' => 'string']], 'required' => ['customer'], 'additionalProperties' => false],
         ]);
-        $stale = $this->publishedVersion('stale', ['collections' => [Uuid::v4()->toRfc4122()]]);
         $disabled = $this->publishedVersion('disabled', [], false);
         $source = $this->source(['Replay question one'], ['customer' => 'ACME']);
         $empty = $this->source([]);
@@ -243,15 +244,11 @@ final class ConversationReplayTest extends ApiTestCase
             'invalid variables' => [$source, ['targetVersion' => (string) $declaring->getId(), 'variables' => ['customer' => 42]], 'variables'],
             'unknown version' => [$source, ['targetVersion' => '/api/agent_versions/00000000-0000-4000-8000-000000000000'], 'unknown agent version'],
             'disabled agent' => [$source, ['targetVersion' => (string) $disabled->getId()], 'is disabled'],
-            'stale reference' => [$source, ['targetVersion' => (string) $stale->getId(), 'variables' => new \stdClass()], 'configuration/collections/0'],
             'unsupported language' => [$source, ['targetVersion' => (string) $plain->getId(), 'variables' => new \stdClass(), 'language' => 'fr'], 'language'],
             'no user message' => [$empty, ['targetVersion' => (string) $plain->getId()], 'no user message'],
             'unknown property' => [$source, ['targetVersion' => (string) $plain->getId(), 'maxUserTurns' => 1], 'maxUserTurns'],
         ] as $case => [$from, $body, $message]) {
-            $response = $this->trigger((string) $from->getId(), $body);
-            self::assertSame(422, $response->getStatusCode(), $case.': '.$response->getContent(false));
-            self::assertStringContainsString($message, (string) ($response->toArray(false)['detail'] ?? ''), $case);
-            self::assertSame($replays, $this->replayCount(), $case);
+            $this->assertRefused($case, $from, $body, $message, $replays);
         }
 
         // Replacing the undeclared source variables is accepted.
@@ -259,6 +256,30 @@ final class ConversationReplayTest extends ApiTestCase
 
         $unknown = $this->trigger('00000000-0000-4000-8000-000000000000', ['targetVersion' => (string) $plain->getId()]);
         self::assertSame(404, $unknown->getStatusCode(), $unknown->getContent(false));
+    }
+
+    /**
+     * The stale reference case of {@see testRefusalsAnswer422WithoutAStoredReplay()}:
+     * a collection that does not exist, which needs the knowledge base.
+     */
+    #[Group('knowledge-base')]
+    public function testStaleCollectionReferenceAnswers422WithoutAStoredReplay(): void
+    {
+        $stale = $this->publishedVersion('stale', ['collections' => [Uuid::v4()->toRfc4122()]]);
+        $source = $this->source(['Replay question one'], ['customer' => 'ACME']);
+
+        $this->assertRefused('stale reference', $source, ['targetVersion' => (string) $stale->getId(), 'variables' => new \stdClass()], 'configuration/collections/0', $this->replayCount());
+    }
+
+    /**
+     * @param array<string, mixed> $body
+     */
+    private function assertRefused(string $case, Conversation $from, array $body, string $message, int $replays): void
+    {
+        $response = $this->trigger((string) $from->getId(), $body);
+        self::assertSame(422, $response->getStatusCode(), $case.': '.$response->getContent(false));
+        self::assertStringContainsString($message, (string) ($response->toArray(false)['detail'] ?? ''), $case);
+        self::assertSame($replays, $this->replayCount(), $case);
     }
 
     public function testALowerUserTurnLimitGivesAPartialReplay(): void
@@ -296,10 +317,10 @@ final class ConversationReplayTest extends ApiTestCase
         $this->runJob($replay['jobId']);
 
         self::assertSame(ConversationReplayStatus::COMPLETED, $this->replayRow($replay['id'])['status']);
-        $assistant = $this->dbal()->fetchAllAssociative("SELECT provider, model, connection_id FROM neuron_message WHERE conversation_id = :id AND role = 'assistant'", ['id' => $replay['id']]);
+        $assistant = $this->dbal()->fetchAllAssociative("SELECT provider, model, connection_id FROM neuron_message WHERE conversation_id = :id AND role = 'assistant'", ['id' => $replay['id']], ['id' => TestSql::UUID]);
         self::assertNotEmpty($assistant);
         foreach ($assistant as $message) {
-            self::assertSame(['ollama', FakeProviderFactory::OLLAMA_MODEL, $ollama->getId()->toRfc4122()], [$message['provider'], $message['model'], (string) $message['connection_id']]);
+            self::assertSame(['ollama', FakeProviderFactory::OLLAMA_MODEL, $ollama->getId()->toRfc4122()], [$message['provider'], $message['model'], TestSql::uuidOrNull($message['connection_id'])]);
         }
     }
 
@@ -310,7 +331,7 @@ final class ConversationReplayTest extends ApiTestCase
         $source = $this->source(['Replay question one']);
         $replay = $this->triggered((string) $source->getId(), ['targetVersion' => (string) $version->getId()]);
 
-        $this->dbal()->executeStatement('UPDATE dmstr_api_configuration SET active = false WHERE id = :id', ['id' => $remote->getId()->toRfc4122()]);
+        $this->dbal()->update('dmstr_api_configuration', ['active' => false], ['id' => $remote->getId()], ['active' => ParameterType::BOOLEAN, 'id' => TestSql::UUID]);
         $this->entityManager()->clear();
         $this->runJob($replay['jobId']);
 
@@ -365,7 +386,7 @@ final class ConversationReplayTest extends ApiTestCase
             ['Antwort eins aus der Wiederholung.', InjectionGuardTurnTest::REFUSAL_DE, 'Antwort drei aus der Wiederholung.'],
             $this->assistantContents($replay['id']),
         );
-        $kinds = $this->dbal()->fetchFirstColumn("SELECT kind FROM neuron_message WHERE conversation_id = :id AND role = 'assistant' ORDER BY sequence", ['id' => $replay['id']]);
+        $kinds = $this->dbal()->fetchFirstColumn("SELECT kind FROM neuron_message WHERE conversation_id = :id AND role = 'assistant' ORDER BY sequence", ['id' => $replay['id']], ['id' => TestSql::UUID]);
         self::assertSame([MessageKind::TEXT, MessageKind::INJECTION_REFUSAL, MessageKind::TEXT], $kinds);
         self::assertSame(3, (int) $this->conversationRow($replay['id'])['turn_count']);
         $this->assertGapFree($replay['id']);
@@ -419,7 +440,7 @@ final class ConversationReplayTest extends ApiTestCase
 
         $this->runReplay($replay['id'], function (ConversationReplay $replay): void {
             if (1 === $replay->getTurnsReplayed()) {
-                $this->dbal()->executeStatement('UPDATE neuron_conversation_replay SET cancel_requested_at = NOW() WHERE id = :id', ['id' => (string) $replay->getId()]);
+                $this->dbal()->executeStatement('UPDATE neuron_conversation_replay SET cancel_requested_at = :now WHERE id = :id', ['now' => TestSql::now(), 'id' => $replay->getId()], ['now' => TestSql::TIMESTAMP, 'id' => TestSql::UUID]);
             }
         });
 
@@ -437,7 +458,7 @@ final class ConversationReplayTest extends ApiTestCase
 
         $this->runReplay($replay['id'], function (ConversationReplay $replay) use ($source): void {
             if (1 === $replay->getTurnsReplayed()) {
-                $this->dbal()->executeStatement('DELETE FROM neuron_conversation WHERE id = :id', ['id' => (string) $source->getId()]);
+                $this->dbal()->delete('neuron_conversation', ['id' => $source->getId()], ['id' => TestSql::UUID]);
             }
         });
 
@@ -456,7 +477,7 @@ final class ConversationReplayTest extends ApiTestCase
         $this->runJob($replay['jobId']);
 
         // DBAL, like the anonymous purge's DQL bulk delete: no ORM cascade.
-        $this->dbal()->executeStatement('DELETE FROM neuron_conversation WHERE id = :id', ['id' => (string) $source->getId()]);
+        $this->dbal()->delete('neuron_conversation', ['id' => $source->getId()], ['id' => TestSql::UUID]);
 
         $row = $this->replayRow($replay['id']);
         self::assertNull($row['source_conversation_id']);
@@ -676,7 +697,7 @@ final class ConversationReplayTest extends ApiTestCase
     private function assertGapFree(string $conversationId): void
     {
         /** @var list<int|string> $sequences */
-        $sequences = $this->dbal()->fetchFirstColumn('SELECT sequence FROM neuron_message WHERE conversation_id = :id ORDER BY sequence', ['id' => $conversationId]);
+        $sequences = $this->dbal()->fetchFirstColumn('SELECT sequence FROM neuron_message WHERE conversation_id = :id ORDER BY sequence', ['id' => $conversationId], ['id' => TestSql::UUID]);
         self::assertSame(range(1, \count($sequences)), array_map('intval', $sequences));
     }
 
@@ -685,10 +706,10 @@ final class ConversationReplayTest extends ApiTestCase
      */
     private function replayRow(string $id): array
     {
-        $row = $this->dbal()->fetchAssociative('SELECT * FROM neuron_conversation_replay WHERE id = :id', ['id' => $id]);
+        $row = $this->dbal()->fetchAssociative('SELECT * FROM neuron_conversation_replay WHERE id = :id', ['id' => $id], ['id' => TestSql::UUID]);
         self::assertIsArray($row, 'Replay '.$id.' is missing.');
 
-        return $row;
+        return TestSql::uuidColumns($row, 'id', 'conversation_id', 'source_conversation_id', 'target_version_id');
     }
 
     /**
@@ -696,10 +717,10 @@ final class ConversationReplayTest extends ApiTestCase
      */
     private function conversationRow(string $id): array
     {
-        $row = $this->dbal()->fetchAssociative('SELECT * FROM neuron_conversation WHERE id = :id', ['id' => $id]);
+        $row = $this->dbal()->fetchAssociative('SELECT * FROM neuron_conversation WHERE id = :id', ['id' => $id], ['id' => TestSql::UUID]);
         self::assertIsArray($row, 'Conversation '.$id.' is missing.');
 
-        return $row;
+        return TestSql::uuidColumns($row, 'id', 'agent_version', 'provider_connection_id', 'provider_model_id');
     }
 
     /**
@@ -708,9 +729,9 @@ final class ConversationReplayTest extends ApiTestCase
     private function messageRows(string $conversationId): array
     {
         /** @var list<array<string, mixed>> $rows */
-        $rows = $this->dbal()->fetchAllAssociative('SELECT id, sequence, role, kind, status, content FROM neuron_message WHERE conversation_id = :id ORDER BY sequence', ['id' => $conversationId]);
+        $rows = $this->dbal()->fetchAllAssociative('SELECT id, sequence, role, kind, status, content FROM neuron_message WHERE conversation_id = :id ORDER BY sequence', ['id' => $conversationId], ['id' => TestSql::UUID]);
 
-        return $rows;
+        return array_map(static fn (array $row): array => TestSql::uuidColumns($row, 'id'), $rows);
     }
 
     /**
@@ -719,7 +740,7 @@ final class ConversationReplayTest extends ApiTestCase
     private function userContents(string $conversationId): array
     {
         /** @var list<string|null> $contents */
-        $contents = $this->dbal()->fetchFirstColumn("SELECT content FROM neuron_message WHERE conversation_id = :id AND role = 'user' ORDER BY sequence", ['id' => $conversationId]);
+        $contents = $this->dbal()->fetchFirstColumn("SELECT content FROM neuron_message WHERE conversation_id = :id AND role = 'user' ORDER BY sequence", ['id' => $conversationId], ['id' => TestSql::UUID]);
 
         return $contents;
     }
@@ -730,7 +751,7 @@ final class ConversationReplayTest extends ApiTestCase
     private function assistantContents(string $conversationId): array
     {
         /** @var list<string|null> $contents */
-        $contents = $this->dbal()->fetchFirstColumn("SELECT content FROM neuron_message WHERE conversation_id = :id AND role = 'assistant' ORDER BY sequence", ['id' => $conversationId]);
+        $contents = $this->dbal()->fetchFirstColumn("SELECT content FROM neuron_message WHERE conversation_id = :id AND role = 'assistant' ORDER BY sequence", ['id' => $conversationId], ['id' => TestSql::UUID]);
 
         return $contents;
     }
@@ -751,7 +772,7 @@ final class ConversationReplayTest extends ApiTestCase
 
     private function replayConversationCount(string $versionId): int
     {
-        return (int) $this->dbal()->fetchOne("SELECT COUNT(*) FROM neuron_conversation WHERE origin = 'replay' AND agent_version = :version", ['version' => $versionId]);
+        return (int) $this->dbal()->fetchOne("SELECT COUNT(*) FROM neuron_conversation WHERE origin = 'replay' AND agent_version = :version", ['version' => $versionId], ['version' => TestSql::UUID]);
     }
 
     private function replayCount(): int
@@ -797,17 +818,17 @@ final class ConversationReplayTest extends ApiTestCase
         /** @var Connection $connection */
         $connection = static::getContainer()->get('doctrine.dbal.default_connection');
 
-        $conversations = $connection->fetchFirstColumn(
+        $conversations = TestSql::uuids($connection->fetchFirstColumn(
             'SELECT c.id FROM neuron_conversation c JOIN neuron_agent_version v ON v.id = c.agent_version JOIN neuron_agent a ON a.id = v.agent_id WHERE a.slug LIKE :agents',
             ['agents' => self::AGENT_SLUG.'%'],
-        );
-        $conversations = array_merge($conversations, $connection->fetchFirstColumn(
+        ));
+        $conversations = array_merge($conversations, TestSql::uuids($connection->fetchFirstColumn(
             'SELECT id FROM neuron_conversation WHERE title LIKE :prefix OR owner_subject LIKE :prefix',
             ['prefix' => self::PREFIX.'%'],
-        ));
-        foreach (array_unique(array_map('strval', $conversations)) as $id) {
+        )));
+        foreach (array_unique($conversations) as $id) {
             $connection->executeStatement('DELETE FROM dmstr_log_entries WHERE object_class = :class AND object_id = :id', ['class' => Conversation::class, 'id' => $id]);
-            $connection->executeStatement('DELETE FROM neuron_conversation WHERE id = :id', ['id' => $id]);
+            $connection->delete('neuron_conversation', ['id' => $id], ['id' => TestSql::UUID]);
         }
         $connection->executeStatement('DELETE FROM dmstr_job WHERE type = :type', ['type' => ConversationReplay::JOB_TYPE]);
         static::ensureKernelShutdown();
@@ -815,3 +836,7 @@ final class ConversationReplayTest extends ApiTestCase
         AgentFixtures::cleanUp();
     }
 }
+
+// - revised 2026-12-01 (stale collection case in group knowledge-base)
+
+// - revised 2026-12-01 (MySQL 8)

@@ -6,7 +6,9 @@ declare(strict_types=1);
 
 namespace Dmstr\NeuronAiBundle\Migrations;
 
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Schema\Schema;
+use Doctrine\DBAL\Types\Types;
 use Doctrine\Migrations\AbstractMigration;
 
 /**
@@ -14,7 +16,7 @@ use Doctrine\Migrations\AbstractMigration;
  * rows become `open`) and a free `review_note`, so answers rated down can be
  * worked through like judge suggestions.
  *
- * The SQL follows the ORM schema tool's output for the entity mapping, so
+ * The schema follows the ORM schema tool's output for the entity mapping, so
  * the ORM diff stays clean.
  */
 final class Version20261120090000 extends AbstractMigration
@@ -26,13 +28,21 @@ final class Version20261120090000 extends AbstractMigration
 
     public function up(Schema $schema): void
     {
-        $this->addSql("ALTER TABLE neuron_feedback ADD status VARCHAR(20) DEFAULT 'open' NOT NULL");
-        $this->addSql('ALTER TABLE neuron_feedback ADD review_note TEXT DEFAULT NULL');
+        $table = $schema->getTable('neuron_feedback');
+        $table->addColumn('status', Types::STRING, ['length' => 20, 'default' => 'open']);
+        $table->addColumn('review_note', Types::TEXT, ['notnull' => false]);
     }
 
     public function down(Schema $schema): void
     {
-        $this->addSql('ALTER TABLE neuron_feedback DROP status');
-        $this->addSql('ALTER TABLE neuron_feedback DROP review_note');
+        $table = $schema->getTable('neuron_feedback');
+        $table->dropColumn('status');
+        $table->dropColumn('review_note');
+    }
+
+    public function isTransactional(): bool
+    {
+        // DDL commits implicitly on MySQL.
+        return !$this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform;
     }
 }

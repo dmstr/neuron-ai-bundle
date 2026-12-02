@@ -7,7 +7,6 @@ declare(strict_types=1);
 namespace Dmstr\NeuronAiBundle\Entity;
 
 use ApiPlatform\Doctrine\Orm\Filter\OrderFilter;
-use ApiPlatform\Doctrine\Orm\Filter\SearchFilter;
 use ApiPlatform\Metadata\ApiFilter;
 use ApiPlatform\Metadata\ApiProperty;
 use ApiPlatform\Metadata\ApiResource;
@@ -21,6 +20,7 @@ use Dmstr\NeuronAiBundle\Evaluation\EvalResultSource;
 use Dmstr\NeuronAiBundle\Evaluation\EvalResultStatus;
 use Dmstr\NeuronAiBundle\Evaluation\RetrievalMeasurement;
 use Dmstr\NeuronAiBundle\Evaluation\RetrievalStatus;
+use Dmstr\NeuronAiBundle\Filter\UuidAwareSearchFilter;
 use Dmstr\NeuronAiBundle\OpenApi\OpenApiTag;
 use Dmstr\NeuronAiBundle\State\EvalResultEvaluateProcessor;
 use Dmstr\NeuronAiBundle\State\EvalResultRateProcessor;
@@ -155,7 +155,7 @@ use Symfony\Component\Validator\Constraints as Assert;
     paginationItemsPerPage: 50,
     openapi: new OpenApiOperation(tags: [OpenApiTag::AGENTS]),
 )]
-#[ApiFilter(SearchFilter::class, properties: ['evalRun' => 'exact', 'evalQuestion' => 'exact', 'conversation' => 'exact', 'evaluation' => 'exact', 'status' => 'exact', 'source' => 'exact'])]
+#[ApiFilter(UuidAwareSearchFilter::class, properties: ['evalRun' => 'exact', 'evalQuestion' => 'exact', 'conversation' => 'exact', 'evaluation' => 'exact', 'status' => 'exact', 'source' => 'exact'])]
 #[ApiFilter(OrderFilter::class, properties: ['createdAt'])]
 class EvalResult
 {
@@ -588,3 +588,4 @@ class EvalResult
 }
 
 // - revised 2026-10-07
+// - revised 2026-12-01 (UuidAwareSearchFilter: UUID relations filter on MySQL as well)

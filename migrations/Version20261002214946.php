@@ -6,7 +6,9 @@ declare(strict_types=1);
 
 namespace Dmstr\NeuronAiBundle\Migrations;
 
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Schema\Schema;
+use Doctrine\DBAL\Types\Types;
 use Doctrine\Migrations\AbstractMigration;
 
 /**
@@ -33,35 +35,53 @@ final class Version20261002214946 extends AbstractMigration
 
     public function up(Schema $schema): void
     {
-        $this->addSql('CREATE TABLE neuron_agent (id UUID NOT NULL, current_version_id UUID DEFAULT NULL, name VARCHAR(190) NOT NULL, slug VARCHAR(190) NOT NULL, enabled BOOLEAN DEFAULT true NOT NULL, current_version_number INT DEFAULT NULL, draft JSON NOT NULL, created_at TIMESTAMP(0) WITH TIME ZONE NOT NULL, updated_at TIMESTAMP(0) WITH TIME ZONE NOT NULL, PRIMARY KEY(id))');
-        $this->addSql('CREATE UNIQUE INDEX uniq_neuron_agent_slug ON neuron_agent (slug)');
-        $this->addSql('CREATE INDEX idx_neuron_agent_current_version ON neuron_agent (current_version_id)');
-        $this->addSql("COMMENT ON COLUMN neuron_agent.id IS '(DC2Type:uuid)'");
-        $this->addSql("COMMENT ON COLUMN neuron_agent.current_version_id IS '(DC2Type:uuid)'");
-        $this->addSql("COMMENT ON COLUMN neuron_agent.created_at IS '(DC2Type:datetimetz_immutable)'");
-        $this->addSql("COMMENT ON COLUMN neuron_agent.updated_at IS '(DC2Type:datetimetz_immutable)'");
+        $agent = $schema->createTable('neuron_agent');
+        $agent->addColumn('id', 'uuid');
+        $agent->addColumn('current_version_id', 'uuid', ['notnull' => false]);
+        $agent->addColumn('name', Types::STRING, ['length' => 190]);
+        $agent->addColumn('slug', Types::STRING, ['length' => 190]);
+        $agent->addColumn('enabled', Types::BOOLEAN, ['default' => true]);
+        $agent->addColumn('current_version_number', Types::INTEGER, ['notnull' => false]);
+        $agent->addColumn('draft', Types::JSON);
+        $agent->addColumn('created_at', Types::DATETIMETZ_IMMUTABLE);
+        $agent->addColumn('updated_at', Types::DATETIMETZ_IMMUTABLE);
+        $agent->setPrimaryKey(['id']);
+        $agent->addUniqueIndex(['slug'], 'uniq_neuron_agent_slug');
+        $agent->addIndex(['current_version_id'], 'idx_neuron_agent_current_version');
 
-        $this->addSql('CREATE TABLE neuron_agent_version (id UUID NOT NULL, agent_id UUID NOT NULL, version_number INT NOT NULL, configuration JSON NOT NULL, published_at TIMESTAMP(0) WITH TIME ZONE NOT NULL, published_by VARCHAR(190) NOT NULL, PRIMARY KEY(id))');
-        $this->addSql('CREATE UNIQUE INDEX uniq_neuron_agent_version_agent_number ON neuron_agent_version (agent_id, version_number)');
-        $this->addSql('CREATE INDEX idx_neuron_agent_version_agent ON neuron_agent_version (agent_id)');
-        $this->addSql("COMMENT ON COLUMN neuron_agent_version.id IS '(DC2Type:uuid)'");
-        $this->addSql("COMMENT ON COLUMN neuron_agent_version.agent_id IS '(DC2Type:uuid)'");
-        $this->addSql("COMMENT ON COLUMN neuron_agent_version.published_at IS '(DC2Type:datetimetz_immutable)'");
+        $version = $schema->createTable('neuron_agent_version');
+        $version->addColumn('id', 'uuid');
+        $version->addColumn('agent_id', 'uuid');
+        $version->addColumn('version_number', Types::INTEGER);
+        $version->addColumn('configuration', Types::JSON);
+        $version->addColumn('published_at', Types::DATETIMETZ_IMMUTABLE);
+        $version->addColumn('published_by', Types::STRING, ['length' => 190]);
+        $version->setPrimaryKey(['id']);
+        $version->addUniqueIndex(['agent_id', 'version_number'], 'uniq_neuron_agent_version_agent_number');
+        $version->addIndex(['agent_id'], 'idx_neuron_agent_version_agent');
 
-        $this->addSql('ALTER TABLE neuron_agent ADD CONSTRAINT FK_9A33B2819407EE77 FOREIGN KEY (current_version_id) REFERENCES neuron_agent_version (id) NOT DEFERRABLE INITIALLY IMMEDIATE');
-        $this->addSql('ALTER TABLE neuron_agent_version ADD CONSTRAINT FK_FA77A3C13414710B FOREIGN KEY (agent_id) REFERENCES neuron_agent (id) NOT DEFERRABLE INITIALLY IMMEDIATE');
+        $agent->addForeignKeyConstraint('neuron_agent_version', ['current_version_id'], ['id'], [], 'FK_9A33B2819407EE77');
+        $version->addForeignKeyConstraint('neuron_agent', ['agent_id'], ['id'], [], 'FK_FA77A3C13414710B');
 
-        $this->addSql('CREATE INDEX IDX_604506E26D4FB169 ON neuron_conversation (agent_version)');
-        $this->addSql('ALTER TABLE neuron_conversation ADD CONSTRAINT FK_604506E26D4FB169 FOREIGN KEY (agent_version) REFERENCES neuron_agent_version (id) NOT DEFERRABLE INITIALLY IMMEDIATE');
+        $conversation = $schema->getTable('neuron_conversation');
+        $conversation->addIndex(['agent_version'], 'IDX_604506E26D4FB169');
+        $conversation->addForeignKeyConstraint('neuron_agent_version', ['agent_version'], ['id'], [], 'FK_604506E26D4FB169');
     }
 
     public function down(Schema $schema): void
     {
-        $this->addSql('ALTER TABLE neuron_conversation DROP CONSTRAINT FK_604506E26D4FB169');
-        $this->addSql('DROP INDEX IDX_604506E26D4FB169');
-        $this->addSql('ALTER TABLE neuron_agent DROP CONSTRAINT FK_9A33B2819407EE77');
-        $this->addSql('ALTER TABLE neuron_agent_version DROP CONSTRAINT FK_FA77A3C13414710B');
-        $this->addSql('DROP TABLE neuron_agent_version');
-        $this->addSql('DROP TABLE neuron_agent');
+        $conversation = $schema->getTable('neuron_conversation');
+        $conversation->removeForeignKey('FK_604506E26D4FB169');
+        $conversation->dropIndex('IDX_604506E26D4FB169');
+        $schema->getTable('neuron_agent')->removeForeignKey('FK_9A33B2819407EE77');
+        $schema->getTable('neuron_agent_version')->removeForeignKey('FK_FA77A3C13414710B');
+        $schema->dropTable('neuron_agent_version');
+        $schema->dropTable('neuron_agent');
+    }
+
+    public function isTransactional(): bool
+    {
+        // DDL commits implicitly on MySQL.
+        return !$this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform;
     }
 }

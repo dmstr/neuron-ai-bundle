@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace Dmstr\NeuronAiBundle\Tests\Integration\Migration;
 
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Doctrine\DBAL\Connection;
 use Doctrine\Migrations\DependencyFactory;
 use Doctrine\ORM\EntityManagerInterface;
@@ -27,6 +28,10 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
  * conversation and the nullable JSON frame of a message record, each with
  * its migration. The test only inspects that result; it creates nothing
  * itself.
+ *
+ * PostgreSQL and MySQL alike, through the DBAL schema manager
+ * ({@see TestSql::columns()} gives types, nullability, defaults and
+ * lengths the same on both).
  */
 #[Group('database')]
 final class ConversationSchemaTest extends KernelTestCase
@@ -50,9 +55,7 @@ final class ConversationSchemaTest extends KernelTestCase
 
     public function testConversationTablesExist(): void
     {
-        $tables = $this->connection->fetchFirstColumn(
-            "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'",
-        );
+        $tables = TestSql::tableNames($this->connection);
 
         self::assertContains('neuron_conversation', $tables);
         self::assertContains('neuron_message', $tables);
@@ -61,176 +64,99 @@ final class ConversationSchemaTest extends KernelTestCase
 
     public function testMessageSequenceIsUniquePerConversation(): void
     {
-        $indexes = $this->connection->fetchAllKeyValue(
-            "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'neuron_message'",
-        );
+        $indexes = TestSql::indexes($this->connection, 'neuron_message');
 
         self::assertArrayHasKey('uniq_neuron_message_conversation_sequence', $indexes);
-        self::assertStringContainsString('UNIQUE INDEX', $indexes['uniq_neuron_message_conversation_sequence']);
-        self::assertStringContainsString('(conversation_id, sequence)', $indexes['uniq_neuron_message_conversation_sequence']);
+        self::assertTrue($indexes['uniq_neuron_message_conversation_sequence']->isUnique());
+        self::assertSame(['conversation_id', 'sequence'], $indexes['uniq_neuron_message_conversation_sequence']->getColumns());
         self::assertArrayHasKey('idx_neuron_message_conversation', $indexes);
         self::assertArrayHasKey('idx_neuron_message_status', $indexes);
     }
 
     public function testConversationIndexes(): void
     {
-        $indexes = $this->connection->fetchAllKeyValue(
-            "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'neuron_conversation'",
-        );
+        $indexes = TestSql::indexes($this->connection, 'neuron_conversation');
 
         self::assertArrayHasKey('idx_neuron_conversation_owner_subject', $indexes);
-        self::assertStringContainsString('(owner_subject)', $indexes['idx_neuron_conversation_owner_subject']);
+        self::assertSame(['owner_subject'], $indexes['idx_neuron_conversation_owner_subject']->getColumns());
         self::assertArrayHasKey('idx_neuron_conversation_status', $indexes);
-        self::assertStringContainsString('(status)', $indexes['idx_neuron_conversation_status']);
+        self::assertSame(['status'], $indexes['idx_neuron_conversation_status']->getColumns());
     }
 
     public function testMessageReferencesConversationWithCascade(): void
     {
-        self::assertSame(['neuron_conversation', 'c'], array_values($this->connection->fetchNumeric(
-            "SELECT confrelid::regclass::text, confdeltype FROM pg_constraint
-             WHERE conrelid = 'neuron_message'::regclass AND contype = 'f'
-               AND conkey = ARRAY[(SELECT attnum FROM pg_attribute WHERE attrelid = 'neuron_message'::regclass AND attname = 'conversation_id')]",
-        ) ?: []));
+        self::assertSame(['neuron_conversation', 'CASCADE'], TestSql::foreignKey($this->connection, 'neuron_message', 'conversation_id'));
     }
 
     public function testStreamEventIndexAndCascade(): void
     {
-        $indexes = $this->connection->fetchAllKeyValue(
-            "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'neuron_stream_event'",
-        );
+        $indexes = TestSql::indexes($this->connection, 'neuron_stream_event');
 
         self::assertArrayHasKey('idx_neuron_stream_event_conversation', $indexes);
-        self::assertStringContainsString('(conversation_id, id)', $indexes['idx_neuron_stream_event_conversation']);
+        self::assertSame(['conversation_id', 'id'], $indexes['idx_neuron_stream_event_conversation']->getColumns());
 
-        self::assertSame(['neuron_conversation', 'c'], array_values($this->connection->fetchNumeric(
-            "SELECT confrelid::regclass::text, confdeltype FROM pg_constraint
-             WHERE conrelid = 'neuron_stream_event'::regclass AND contype = 'f'
-               AND conkey = ARRAY[(SELECT attnum FROM pg_attribute WHERE attrelid = 'neuron_stream_event'::regclass AND attname = 'conversation_id')]",
-        ) ?: []));
+        self::assertSame(['neuron_conversation', 'CASCADE'], TestSql::foreignKey($this->connection, 'neuron_stream_event', 'conversation_id'));
     }
 
     public function testConversationHasANullableCancelFlag(): void
     {
-        self::assertSame(['timestamp with time zone', 'YES'], array_values($this->connection->fetchNumeric(
-            "SELECT data_type, is_nullable FROM information_schema.columns
-             WHERE table_schema = 'public' AND table_name = 'neuron_conversation' AND column_name = 'cancel_requested_at'",
-        ) ?: []));
+        self::assertSame(['datetimetz', 'YES'], self::typeAndNullability(TestSql::columns($this->connection, 'neuron_conversation')['cancel_requested_at'] ?? null));
     }
 
     public function testMessageHasANullableCloseReason(): void
     {
-        self::assertSame(['character varying', '20', 'YES'], array_values($this->connection->fetchNumeric(
-            "SELECT data_type, character_maximum_length::text, is_nullable FROM information_schema.columns
-             WHERE table_schema = 'public' AND table_name = 'neuron_message' AND column_name = 'close_reason'",
-        ) ?: []));
+        $column = TestSql::columns($this->connection, 'neuron_message')['close_reason'] ?? null;
+
+        self::assertSame(['string', 'YES'], self::typeAndNullability($column));
+        self::assertSame(20, $column[3] ?? null);
     }
 
     public function testConversationHasANullableMaxUserTurns(): void
     {
-        $column = $this->connection->fetchNumeric(
-            "SELECT data_type, column_default, is_nullable FROM information_schema.columns
-             WHERE table_schema = 'public' AND table_name = 'neuron_conversation' AND column_name = 'max_user_turns'",
-        ) ?: [];
-
-        self::assertCount(3, $column, 'max_user_turns is missing');
-        [$type, $default, $nullable] = $column;
-        self::assertSame(['integer', 'YES'], [$type, $nullable]);
-        // `DEFAULT NULL` may be reported as `NULL::integer`.
-        self::assertContains($default, [null, 'NULL::integer']);
+        self::assertSame(['integer', 'YES', null, null], TestSql::columns($this->connection, 'neuron_conversation')['max_user_turns'] ?? null, 'max_user_turns');
     }
 
     public function testConversationHasANullableVariablesColumn(): void
     {
-        $column = $this->connection->fetchNumeric(
-            "SELECT data_type, column_default, is_nullable FROM information_schema.columns
-             WHERE table_schema = 'public' AND table_name = 'neuron_conversation' AND column_name = 'variables'",
-        ) ?: [];
-
-        self::assertCount(3, $column, 'variables is missing');
-        [$type, $default, $nullable] = $column;
-        self::assertSame(['json', 'YES'], [$type, $nullable]);
-        // `DEFAULT NULL` may be reported as `NULL::json`.
-        self::assertContains($default, [null, 'NULL::json']);
+        self::assertSame(['json', 'YES', null, null], TestSql::columns($this->connection, 'neuron_conversation')['variables'] ?? null, 'variables');
     }
 
     public function testMessageHasANullableFrameColumn(): void
     {
-        $column = $this->connection->fetchNumeric(
-            "SELECT data_type, column_default, is_nullable FROM information_schema.columns
-             WHERE table_schema = 'public' AND table_name = 'neuron_message' AND column_name = 'frame'",
-        ) ?: [];
-
-        self::assertCount(3, $column, 'frame is missing');
-        [$type, $default, $nullable] = $column;
-        self::assertSame(['json', 'YES'], [$type, $nullable]);
-        // `DEFAULT NULL` may be reported as `NULL::json`.
-        self::assertContains($default, [null, 'NULL::json']);
+        self::assertSame(['json', 'YES', null, null], TestSql::columns($this->connection, 'neuron_message')['frame'] ?? null, 'frame');
     }
 
     public function testToolErrorDefaultsToFalse(): void
     {
-        self::assertSame(['false', 'NO'], array_values($this->connection->fetchNumeric(
-            "SELECT column_default, is_nullable FROM information_schema.columns
-             WHERE table_schema = 'public' AND table_name = 'neuron_message' AND column_name = 'tool_error'",
-        ) ?: []));
+        $column = TestSql::columns($this->connection, 'neuron_message')['tool_error'] ?? null;
+
+        self::assertSame(['NO', false], null === $column ? null : [$column[1], $column[2]]);
     }
 
     public function testAnonymousColumns(): void
     {
-        $columns = [];
-        foreach ($this->connection->fetchAllAssociative(
-            "SELECT column_name, data_type, character_maximum_length, column_default, is_nullable FROM information_schema.columns
-             WHERE table_schema = 'public' AND table_name = 'neuron_conversation'",
-        ) as $column) {
-            $length = null === $column['character_maximum_length'] ? null : (int) $column['character_maximum_length'];
-            $columns[$column['column_name']] = [$column['data_type'], $length, $column['column_default'], $column['is_nullable']];
-        }
+        $columns = TestSql::columns($this->connection, 'neuron_conversation');
 
-        self::assertSame(['boolean', null, 'false', 'NO'], $columns['anonymous'] ?? null);
-        self::assertNullableString($columns, 'token_hash', 64);
-        self::assertNullableString($columns, 'address_hash', 64);
-        self::assertSame(['integer', null, '0', 'NO'], $columns['turn_count'] ?? null);
-        self::assertSame(['integer', null, '0', 'NO'], $columns['tokens_used'] ?? null);
-        // Like the nullable VARCHAR columns: `DEFAULT NULL` may be reported
-        // as `NULL::timestamp with time zone`.
-        self::assertArrayHasKey('closed_at', $columns);
-        [$closedType, $closedLength, $closedDefault, $closedNullable] = $columns['closed_at'];
-        self::assertSame(['timestamp with time zone', null, 'YES'], [$closedType, $closedLength, $closedNullable], 'closed_at');
-        self::assertContains($closedDefault, [null, 'NULL::timestamp with time zone'], 'closed_at');
-        self::assertNullableString($columns, 'close_reason', 20);
+        self::assertSame(['boolean', 'NO', false, null], $columns['anonymous'] ?? null);
+        self::assertSame(['string', 'YES', null, 64], $columns['token_hash'] ?? null);
+        self::assertSame(['string', 'YES', null, 64], $columns['address_hash'] ?? null);
+        self::assertSame(['integer', 'NO', '0', null], $columns['turn_count'] ?? null);
+        self::assertSame(['integer', 'NO', '0', null], $columns['tokens_used'] ?? null);
+        self::assertSame(['datetimetz', 'YES', null, null], $columns['closed_at'] ?? null);
+        self::assertSame(['string', 'YES', null, 20], $columns['close_reason'] ?? null);
         // The status keeps its length; `closed` fits.
-        self::assertSame(['character varying', 20, null, 'NO'], $columns['status'] ?? null);
-    }
-
-    /**
-     * A nullable VARCHAR column added with `DEFAULT NULL` reports the default
-     * as `NULL::character varying` in information_schema; one without an
-     * explicit default reports null. Both mean the same.
-     *
-     * @param array<string, array{0: mixed, 1: ?int, 2: mixed, 3: mixed}> $columns
-     */
-    private static function assertNullableString(array $columns, string $name, int $length): void
-    {
-        self::assertArrayHasKey($name, $columns);
-        [$type, $actualLength, $default, $nullable] = $columns[$name];
-
-        self::assertSame('character varying', $type, $name);
-        self::assertSame($length, $actualLength, $name);
-        self::assertSame('YES', $nullable, $name);
-        self::assertContains($default, [null, 'NULL::character varying'], $name);
+        self::assertSame(['string', 'NO', null, 20], $columns['status'] ?? null);
     }
 
     public function testAnonymousIndexes(): void
     {
-        $indexes = $this->connection->fetchAllKeyValue(
-            "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'neuron_conversation'",
-        );
+        $indexes = TestSql::indexes($this->connection, 'neuron_conversation');
 
         self::assertArrayHasKey('uniq_neuron_conversation_token_hash', $indexes);
-        self::assertStringContainsString('UNIQUE INDEX', $indexes['uniq_neuron_conversation_token_hash']);
-        self::assertStringContainsString('(token_hash)', $indexes['uniq_neuron_conversation_token_hash']);
+        self::assertTrue($indexes['uniq_neuron_conversation_token_hash']->isUnique());
+        self::assertSame(['token_hash'], $indexes['uniq_neuron_conversation_token_hash']->getColumns());
         self::assertArrayHasKey('idx_neuron_conversation_anonymous_closed_at', $indexes);
-        self::assertStringContainsString('(anonymous, closed_at)', $indexes['idx_neuron_conversation_anonymous_closed_at']);
+        self::assertSame(['anonymous', 'closed_at'], $indexes['idx_neuron_conversation_anonymous_closed_at']->getColumns());
     }
 
     public function testOrmSchemaToolReportsNoDiffForConversationTables(): void
@@ -261,4 +187,18 @@ final class ConversationSchemaTest extends KernelTestCase
         self::assertContains(self::BUNDLE_VARIABLES, $executed);
         self::assertContains(self::BUNDLE_FRAME, $executed);
     }
+
+    /**
+     * Type and nullability of a column of {@see TestSql::columns()}.
+     *
+     * @param array{0: string, 1: string, 2: mixed, 3: ?int}|null $column
+     *
+     * @return list<string>|null
+     */
+    private static function typeAndNullability(?array $column): ?array
+    {
+        return null === $column ? null : [$column[0], $column[1]];
+    }
 }
+
+// - revised 2026-12-01 (MySQL 8)

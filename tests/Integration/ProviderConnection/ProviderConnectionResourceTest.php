@@ -13,7 +13,9 @@ use Dmstr\NeuronAiBundle\Testing\FakeModelLister;
 use Dmstr\NeuronAiBundle\Testing\ProviderConnectionFixtures;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestHeaderAuthenticator;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -357,15 +359,25 @@ final class ProviderConnectionResourceTest extends ApiTestCase
         $database = self::dbal();
         $agentId = Uuid::v4()->toRfc4122();
         $versionId = Uuid::v4()->toRfc4122();
-        $now = (new \DateTimeImmutable())->format('Y-m-d H:i:sP');
+        $now = TestSql::now();
+        $types = [
+            'id' => TestSql::UUID,
+            'api_configuration_id' => TestSql::UUID,
+            'agent_id' => TestSql::UUID,
+            'available' => Types::BOOLEAN,
+            'enabled' => Types::BOOLEAN,
+            'created_at' => TestSql::TIMESTAMP,
+            'updated_at' => TestSql::TIMESTAMP,
+            'published_at' => TestSql::TIMESTAMP,
+        ];
         $configuration = ['connection' => $connectionId, 'model' => 'llama3.2'];
         if (!$legacy) {
             $modelId = Uuid::v4()->toRfc4122();
-            $database->insert('neuron_provider_model', ['id' => $modelId, 'api_configuration_id' => $connectionId, 'name' => 'llama3.2:latest', 'endpoint_fingerprint' => str_repeat('0', 64), 'available' => 'true', 'created_at' => $now, 'updated_at' => $now]);
+            $database->insert('neuron_provider_model', ['id' => $modelId, 'api_configuration_id' => $connectionId, 'name' => 'llama3.2:latest', 'endpoint_fingerprint' => str_repeat('0', 64), 'available' => true, 'created_at' => $now, 'updated_at' => $now], $types);
             $configuration = ['model' => $modelId];
         }
 
-        $database->insert('neuron_agent', ['id' => $agentId, 'name' => 'Provider test', 'slug' => self::PREFIX.$slug, 'enabled' => 'true', 'candidate' => '{}', 'created_at' => $now, 'updated_at' => $now]);
+        $database->insert('neuron_agent', ['id' => $agentId, 'name' => 'Provider test', 'slug' => self::PREFIX.$slug, 'enabled' => true, 'candidate' => '{}', 'created_at' => $now, 'updated_at' => $now], $types);
         $database->insert('neuron_agent_version', [
             'id' => $versionId,
             'agent_id' => $agentId,
@@ -373,7 +385,7 @@ final class ProviderConnectionResourceTest extends ApiTestCase
             'configuration' => json_encode($configuration, \JSON_THROW_ON_ERROR),
             'published_at' => $now,
             'published_by' => 'test',
-        ]);
+        ], $types);
 
         return $versionId;
     }
@@ -383,7 +395,7 @@ final class ProviderConnectionResourceTest extends ApiTestCase
      */
     private static function storedConfig(string $id): array
     {
-        return json_decode((string) self::dbal()->fetchOne('SELECT config_json FROM dmstr_api_configuration WHERE id = :id', ['id' => $id]), true, flags: \JSON_THROW_ON_ERROR);
+        return json_decode((string) self::dbal()->fetchOne('SELECT config_json FROM dmstr_api_configuration WHERE id = :id', ['id' => $id], ['id' => TestSql::UUID]), true, flags: \JSON_THROW_ON_ERROR);
     }
 
     private static function rowCount(): int
@@ -440,3 +452,5 @@ final class ProviderConnectionResourceTest extends ApiTestCase
         return array_column($response->toArray(false)['violations'] ?? [], 'propertyPath');
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

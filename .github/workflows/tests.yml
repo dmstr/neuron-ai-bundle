@@ -16,25 +16,64 @@ jobs:
       fail-fast: false
       matrix:
         php: ["8.5"]
-    name: PHPUnit (PHP ${{ matrix.php }})
+        # dmstr/neuron-pgvector-store is a require-dev and a suggest: the
+        # suites run with it (knowledge base, PostgreSQL with pgvector) and
+        # with it removed (no knowledge base, PostgreSQL without the
+        # extension, the group knowledge-base excluded). The knowledge base
+        # needs PostgreSQL, so MySQL runs only in the form without the
+        # store; it also excludes the group postgresql (data rewrites that
+        # the migrations do on PostgreSQL only).
+        store: [installed, removed]
+        database: [postgresql]
+        include:
+          - store: installed
+            database: postgresql
+            database-image: pgvector/pgvector:0.8.6-pg16
+            phpunit-options: ""
+          - store: removed
+            database: postgresql
+            database-image: postgres:16
+            phpunit-options: --exclude-group knowledge-base
+          # A new combination (it changes the value of database), so it
+          # names php itself. MySQL 8.4 is the LTS release (8.0 reached its
+          # end of life in April 2026); the image is pinned to the patch
+          # release named as serverVersion, so the DBAL platform matches
+          # the server. root: the tests create a trigger, which needs
+          # SUPER with binary logging on (the default of the image).
+          - php: "8.5"
+            store: removed
+            database: mysql
+            database-label: "MySQL 8, "
+            database-image: mysql:8.4.11
+            database-port: 3306
+            database-options: >-
+              --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -papp --silent"
+              --health-interval 5s
+              --health-timeout 5s
+              --health-retries 30
+            database-url: "mysql://root:app@127.0.0.1:3306/neuron_ai_test?serverVersion=8.4.11&charset=utf8mb4"
+            phpunit-options: --exclude-group knowledge-base --exclude-group postgresql
+    name: PHPUnit (PHP ${{ matrix.php }}, ${{ matrix.database-label }}store ${{ matrix.store }})
 
+    # One service for every form; GitHub has no `if` on services, so image,
+    # port, health check and URL come from the matrix (PostgreSQL as
+    # default). Each image reads only its own variables of env.
     services:
-      postgres:
-        image: pgvector/pgvector:0.8.6-pg16
+      database:
+        image: ${{ matrix.database-image }}
         env:
           POSTGRES_USER: app
           POSTGRES_PASSWORD: app
           POSTGRES_DB: neuron_ai_test
+          MYSQL_ROOT_PASSWORD: app
+          MYSQL_DATABASE: neuron_ai_test
         ports:
-          - 5432:5432
+          - ${{ matrix.database-port || 5432 }}:${{ matrix.database-port || 5432 }}
         options: >-
-          --health-cmd "pg_isready -U app -d neuron_ai_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
+          ${{ matrix.database-options || '--health-cmd "pg_isready -U app -d neuron_ai_test" --health-interval 5s --health-timeout 5s --health-retries 10' }}
 
     env:
-      DATABASE_URL: "postgresql://app:app@127.0.0.1:5432/neuron_ai_test?serverVersion=16&charset=utf8"
+      DATABASE_URL: ${{ matrix.database-url || 'postgresql://app:app@127.0.0.1:5432/neuron_ai_test?serverVersion=16&charset=utf8' }}
 
     steps:
       - uses: actions/checkout@v4
@@ -42,15 +81,66 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: pdo_pgsql, mbstring
+          extensions: pdo_pgsql, pdo_mysql, mbstring
           coverage: none
 
       - run: composer validate --strict
 
       - run: composer install --no-interaction --no-progress
 
-      - name: Unit tests
-        run: vendor/bin/phpunit --testsuite unit
+      # Not just switched off: the package is not installed at all, as in a
+      # host application without the knowledge base.
+      - name: Remove dmstr/neuron-pgvector-store
+        if: matrix.store == 'removed'
+        run: composer remove --dev dmstr/neuron-pgvector-store --no-interaction --no-progress
 
-      - name: Integration tests (kernel and PostgreSQL with pgvector)
-        run: vendor/bin/phpunit --testsuite integration
+      - name: Check that dmstr/neuron-pgvector-store is not installed
+        if: matrix.store == 'removed'
+        run: |
+          if composer show dmstr/neuron-pgvector-store; then
+            echo "::error::dmstr/neuron-pgvector-store is still installed"
+            exit 1
+          fi
+
+      - name: Unit tests
+        run: vendor/bin/phpunit --testsuite unit ${{ matrix.phpunit-options }}
+
+      - name: Integration tests (kernel and database)
+        run: vendor/bin/phpunit --testsuite integration ${{ matrix.phpunit-options }}
+
+      # The migrations, rewritten to the Doctrine schema API, must create
+      # the same PostgreSQL schema as tag 0.2.0 after every single version.
+      # Once per workflow run, in the form with the store; it runs even
+      # when the tests above failed. The checkout of 0.2.0 gets its own
+      # worktree and vendor, see tests/Migration/schema-equality.sh.
+      - name: Check out and install 0.2.0
+        if: ${{ !cancelled() && matrix.store == 'installed' }}
+        run: |
+          git fetch --no-tags --depth=1 origin \
+            +refs/tags/0.2.0:refs/tags/0.2.0
+          git worktree add --detach "$RUNNER_TEMP/neuron-ai-bundle-0.2.0" \
+            0.2.0
+          composer install --no-interaction --no-progress \
+            --working-dir="$RUNNER_TEMP/neuron-ai-bundle-0.2.0"
+
+      - name: Schema after each migration equals 0.2.0
+        if: ${{ !cancelled() && matrix.store == 'installed' }}
+        run: |
+          # One empty database per side on the service, next to the one
+          # of the tests; their URLs follow DATABASE_URL.
+          server="${DATABASE_URL%%\?*}"
+          server="${server%/*}"
+          query="${DATABASE_URL#*\?}"
+          for db in neuron_schema_old neuron_schema_new; do
+            psql "${DATABASE_URL%%\?*}" -v ON_ERROR_STOP=1 \
+              -c "DROP DATABASE IF EXISTS $db" -c "CREATE DATABASE $db"
+          done
+          SCHEMA_OLD_DATABASE_URL="$server/neuron_schema_old?$query" \
+          SCHEMA_NEW_DATABASE_URL="$server/neuron_schema_new?$query" \
+            tests/Migration/schema-equality.sh \
+            "$RUNNER_TEMP/neuron-ai-bundle-0.2.0" "$GITHUB_WORKSPACE" \
+            "$RUNNER_TEMP/schema-equality"
+
+# - revised 2026-12-01 (matrix: store installed and removed)
+# - revised 2026-12-01 (schema after each migration equals tag 0.2.0)
+# - revised 2026-12-01 (matrix: MySQL 8.4 without the store)

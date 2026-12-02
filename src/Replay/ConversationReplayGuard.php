@@ -9,6 +9,7 @@ namespace Dmstr\NeuronAiBundle\Replay;
 use Dmstr\NeuronAiBundle\Anonymous\ConversationLimitException;
 use Dmstr\NeuronAiBundle\Entity\Conversation;
 use Doctrine\ORM\EntityManagerInterface;
+use Symfony\Bridge\Doctrine\Types\UuidType;
 
 /**
  * Refuses manual turns on a replay conversation (`origin` = `replay`)
@@ -49,6 +50,7 @@ final class ConversationReplayGuard
         $status = $this->entityManager->getConnection()->fetchOne(
             'SELECT status FROM neuron_conversation_replay WHERE conversation_id = :id',
             ['id' => $conversation->getId()->toRfc4122()],
+            ['id' => UuidType::NAME],
         );
         if (!\is_string($status) || !ConversationReplayStatus::isActive($status)) {
             return;

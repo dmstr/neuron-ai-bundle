@@ -7,7 +7,6 @@ declare(strict_types=1);
 namespace Dmstr\NeuronAiBundle\Entity;
 
 use ApiPlatform\Doctrine\Orm\Filter\OrderFilter;
-use ApiPlatform\Doctrine\Orm\Filter\SearchFilter;
 use ApiPlatform\Metadata\ApiFilter;
 use ApiPlatform\Metadata\ApiProperty;
 use ApiPlatform\Metadata\ApiResource;
@@ -18,6 +17,7 @@ use ApiPlatform\OpenApi\Model\Operation as OpenApiOperation;
 use Dmstr\NeuronAiBundle\Conversation\MessageKind;
 use Dmstr\NeuronAiBundle\Conversation\MessageStatus;
 use Dmstr\NeuronAiBundle\Entity\Refs\ProviderModel;
+use Dmstr\NeuronAiBundle\Filter\UuidAwareSearchFilter;
 use Dmstr\NeuronAiBundle\OpenApi\OpenApiTag;
 use Dmstr\NeuronAiBundle\Security\ConversationSecurity;
 use Dmstr\NeuronAiBundle\State\ConversationMessagesProvider;
@@ -138,7 +138,7 @@ use Symfony\Component\Uid\Uuid;
     paginationItemsPerPage: 50,
     openapi: new OpenApiOperation(tags: [OpenApiTag::CHAT]),
 )]
-#[ApiFilter(SearchFilter::class, properties: ['conversation' => 'exact'])]
+#[ApiFilter(UuidAwareSearchFilter::class, properties: ['conversation' => 'exact'])]
 #[ApiFilter(OrderFilter::class, properties: ['sequence'])]
 class Message
 {
@@ -224,9 +224,11 @@ class Message
     private ?Uuid $connectionId = null;
 
     /**
+     * The column name is quoted: `usage` is a reserved word in MySQL.
+     *
      * @var array<string, int|null>|null
      */
-    #[ORM\Column(type: Types::JSON, nullable: true)]
+    #[ORM\Column(name: '`usage`', type: Types::JSON, nullable: true)]
     #[Groups([self::GROUP_READ])]
     private ?array $usage = null;
 
@@ -728,3 +730,5 @@ class Message
         return $this->createdAt;
     }
 }
+
+// - revised 2026-12-01 (UuidAwareSearchFilter: UUID relations filter on MySQL as well)

@@ -6,8 +6,8 @@ declare(strict_types=1);
 
 namespace Dmstr\NeuronAiBundle\Retrieval;
 
+use Dmstr\NeuronAiBundle\Doctrine\SqlPlatform;
 use Dmstr\NeuronAiBundle\Entity\Collection;
-use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Uid\Uuid;
 
@@ -106,7 +106,7 @@ class CollectionReferenceResolver
 
         $rows = $this->entityManager
             ->createQuery(\sprintf('SELECT c.id, c.name FROM %s c WHERE c.id IN (:ids)', Collection::class))
-            ->setParameter('ids', array_keys($valid), ArrayParameterType::STRING)
+            ->setParameter('ids', SqlPlatform::uuidList($this->entityManager->getConnection(), array_keys($valid)), SqlPlatform::UUID_LIST)
             ->getArrayResult();
 
         $names = [];

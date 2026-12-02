@@ -13,14 +13,16 @@ use Dmstr\NeuronAiBundle\Artifact\ArtifactToolkit;
 use Dmstr\NeuronAiBundle\Artifact\ArtifactToolkitFactory;
 use Dmstr\NeuronAiBundle\Agent\Rule\RuleSet;
 use Dmstr\NeuronAiBundle\Agent\Template\TemplateSet;
+use Dmstr\NeuronAiBundle\Conversation\ContextInstructions;
 use Dmstr\NeuronAiBundle\Conversation\ContextLimits;
-use Dmstr\NeuronAiBundle\Conversation\ContextRetriever;
 use Dmstr\NeuronAiBundle\Conversation\TurnTexts;
 use Dmstr\NeuronAiBundle\Entity\AgentVersion;
 use Dmstr\NeuronAiBundle\Entity\Collection;
 use Dmstr\NeuronAiBundle\Entity\Conversation;
 use Dmstr\NeuronAiBundle\Entity\Refs\McpTool;
 use Dmstr\NeuronAiBundle\Entity\Refs\ProviderModel;
+use Dmstr\NeuronAiBundle\Knowledge\KnowledgeBaseAvailability;
+use Dmstr\NeuronAiBundle\Knowledge\KnowledgeBaseUnavailableException;
 use Dmstr\NeuronAiBundle\Mcp\McpConnectionResolver;
 use Dmstr\NeuronAiBundle\Mcp\McpToolFactory;
 use Dmstr\NeuronAiBundle\Provider\Connection\ProviderConnectionReferenceException;
@@ -76,6 +78,10 @@ use Symfony\Component\Uid\Uuid;
  *    `dmstr_neuron_ai.store.top_k`; `hybrid` and `hybridWeight` of the
  *    version, vector-only without them), also available alone as
  *    {@see self::retrievalScope()};
+ *  - without the knowledge base ({@see KnowledgeBaseAvailability}) a
+ *    version with collections is refused with
+ *    {@see KnowledgeBaseUnavailableException} (422), so no turn of it runs
+ *    without retrieval;
  *  - collections must still exist, every `mcpTools` entry must resolve to
  *    an active connection with a buildable catalogue row
  *    ({@see McpToolFactory::forToolsStrict()}): the turn never runs with
@@ -98,7 +104,7 @@ use Symfony\Component\Uid\Uuid;
  *    defaults, so each key is checked on the raw stored configuration
  *    instead: a version stored without it keeps the legacy behaviour
  *    (bundle cap `turn.context_max_chunks`/`context_max_chars`,
- *    no expansion, {@see ContextRetriever::LEGACY_INSTRUCTION});
+ *    no expansion, {@see ContextInstructions::LEGACY_INSTRUCTION});
  *  - answer gates: `injectionGuard`, `answerabilityCheck`,
  *    `answerabilityVotes` and `followUps` unchanged; their defaults are
  *    off (votes 1), so a version stored without them needs no raw-key
@@ -138,9 +144,10 @@ final class VersionTurnMapper
         private readonly ?LoggerInterface $logger = null,
         private readonly int $contextMaxChunks = 8,
         private readonly int $contextMaxChars = 6000,
-        private readonly string $contextInstruction = ContextRetriever::DEFAULT_INSTRUCTION,
+        private readonly string $contextInstruction = ContextInstructions::DEFAULT_INSTRUCTION,
         private readonly ?ArtifactToolkitFactory $artifactToolkits = null,
         private readonly ?ArtifactAccessResolver $artifactAccessResolver = null,
+        private readonly ?KnowledgeBaseAvailability $knowledgeBase = null,
     ) {
     }
 
@@ -198,6 +205,7 @@ final class VersionTurnMapper
      * @param ArtifactAccess|null     $artifacts    the turn's artifact access ({@see artifactAccessFor()}); null: no artifact tools
      *
      * @throws StaleReferenceException          for a reference of the version that no longer resolves
+     * @throws KnowledgeBaseUnavailableException for a version with collections without the knowledge base (422)
      * @throws UnprocessableEntityHttpException for an unsupported language or invalid variables, and for an MCP tool
      *                                          named like an artifact tool of the turn
      * @throws \LogicException                  for an artifact access without a toolkit factory
@@ -205,6 +213,9 @@ final class VersionTurnMapper
     public function map(AgentVersion $version, array $variables = [], ?string $language = null, ?int $maxToolCalls = null, bool $withMcpTools = true, ?ArtifactAccess $artifacts = null): TurnConfiguration
     {
         $configuration = AgentConfiguration::fromArray($version->getConfiguration());
+        // First: without the knowledge base no turn of a version with
+        // collections runs, whatever else it references.
+        $this->knowledgeBase?->assertCollectionsAllowed($configuration->collections);
         $agent = $version->getAgent();
 
         $language ??= $configuration->defaultLanguage;
@@ -302,7 +313,7 @@ final class VersionTurnMapper
     private function contextInstruction(array $stored, AgentConfiguration $configuration, string $language): string
     {
         if (!\array_key_exists('contextInstructions', $stored)) {
-            return ContextRetriever::LEGACY_INSTRUCTION;
+            return ContextInstructions::LEGACY_INSTRUCTION;
         }
 
         foreach ([$language, $configuration->defaultLanguage] as $tag) {
@@ -455,3 +466,4 @@ final class VersionTurnMapper
 // - revised 2026-10-09
 // - revised 2026-10-14
 // - revised 2026-10-16
+// - revised 2026-12-01 (versions with collections refused without the knowledge base)

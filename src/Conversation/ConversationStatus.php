@@ -8,7 +8,7 @@ namespace Dmstr\NeuronAiBundle\Conversation;
 
 /**
  * Status of a conversation (`neuron_conversation.status`). A running turn is
- * not a status: it is derived from the conversation's advisory lock.
+ * not a status: it is derived from the conversation's turn lock.
  *
  * - active: accepts turns;
  * - archived: read-only, a turn is rejected;

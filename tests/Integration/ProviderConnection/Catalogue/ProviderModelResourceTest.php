@@ -13,6 +13,7 @@ use Dmstr\NeuronAiBundle\Provider\Model\ModelCapability;
 use Dmstr\NeuronAiBundle\Provider\ProviderModelScanner;
 use Dmstr\NeuronAiBundle\Testing\ProviderConnectionFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\ProviderCatalogueDatabaseTrait;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use Symfony\Component\Lock\LockFactory;
@@ -65,11 +66,11 @@ final class ProviderModelResourceTest extends ApiTestCase
         self::assertSame(['apiConfiguration' => (string) $remote->getId()], $job->getInputData());
         $rows = self::rows($remote);
         self::assertSame(['gone:latest', 'llama3.1:8b', 'nomic-embed-text:latest'], array_keys($rows));
-        self::assertFalse($rows['gone:latest']['available']);
-        self::assertTrue($rows['llama3.1:8b']['available']);
+        self::assertFalse(TestSql::bool($rows['gone:latest']['available']));
+        self::assertTrue(TestSql::bool($rows['llama3.1:8b']['available']));
         self::assertSame(['completion', 'tools'], json_decode((string) $rows['llama3.1:8b']['capabilities'], true));
         self::assertSame(131072, $rows['llama3.1:8b']['max_context_length']);
-        self::assertTrue($rows['llama3.1:8b']['supports_sampling']);
+        self::assertTrue(TestSql::bool($rows['llama3.1:8b']['supports_sampling']));
         self::assertNotNull($rows['llama3.1:8b']['synced_at']);
         self::assertSame(1, $job->getResultData()['unavailable']);
     }
@@ -110,7 +111,8 @@ final class ProviderModelResourceTest extends ApiTestCase
         self::assertSame(['completion', 'tools'], $data['capabilities']);
         self::assertSame(131072, $data['maxContextLength']);
         self::assertSame(8192, $data['defaultContextLength']);
-        self::assertSame(['num_ctx' => 8192, 'stop' => ['<|eot_id|>']], $data['providerData']['parameters']);
+        // A JSON column: MySQL reorders the keys once the row is read back.
+        self::assertSame(TestSql::sortKeys(['num_ctx' => 8192, 'stop' => ['<|eot_id|>']]), TestSql::sortKeys($data['providerData']['parameters']));
         self::assertFalse($data['stale']);
         self::assertArrayNotHasKey('endpointFingerprint', $data);
         self::assertNull($data['lastError'] ?? null);
@@ -359,3 +361,6 @@ final class ProviderModelResourceTest extends ApiTestCase
         return $names;
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)
+// - revised 2026-12-01 (boolean columns read through TestSql::bool())

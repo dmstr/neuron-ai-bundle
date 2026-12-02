@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace Dmstr\NeuronAiBundle\Validator;
 
 use Dmstr\ApiConfiguration\Entity\ApiConfiguration;
+use Dmstr\NeuronAiBundle\Doctrine\ConnectionNames;
 use Dmstr\NeuronAiBundle\Provider\ProviderType;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Validator\Constraint;
@@ -18,7 +19,9 @@ use Symfony\Component\Validator\Exception\UnexpectedValueException;
  * Validates {@see ProviderConnectionNameUnique}: acts only on connections
  * whose configJson type is a provider type, compares against all provider
  * types, ignores the validated entity itself (update) and reports on the
- * property path `name`.
+ * property path `name`. Names compare exactly, as on PostgreSQL, also where
+ * the database's collation ignores case, accents or trailing spaces
+ * ({@see ConnectionNames}).
  */
 final class ProviderConnectionNameUniqueValidator extends ConstraintValidator
 {
@@ -49,8 +52,8 @@ final class ProviderConnectionNameUniqueValidator extends ConstraintValidator
             return;
         }
 
-        $others = $this->entityManager->getRepository(ApiConfiguration::class)
-            ->findBy(['type' => ProviderType::CHAT_TYPES, 'name' => $name]);
+        $others = ConnectionNames::exactly($this->entityManager->getRepository(ApiConfiguration::class)
+            ->findBy(['type' => ProviderType::CHAT_TYPES, 'name' => $name]), $name);
 
         foreach ($others as $other) {
             if ($other === $value || $other->getId()->equals($value->getId())) {

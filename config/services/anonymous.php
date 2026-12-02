@@ -36,6 +36,7 @@ use Dmstr\NeuronAiBundle\Command\AnonymousPurgeCommand;
 use Dmstr\NeuronAiBundle\Conversation\ConversationReferences;
 use Dmstr\NeuronAiBundle\Conversation\ProviderSelection;
 use Dmstr\NeuronAiBundle\Conversation\TurnLock;
+use Dmstr\NeuronAiBundle\Knowledge\KnowledgeBaseAvailability;
 use Dmstr\NeuronAiBundle\Mcp\McpConnectionResolver;
 use Dmstr\NeuronAiBundle\State\AnonymousConversationCreateProcessor;
 use Dmstr\NeuronAiBundle\State\InputBodyValidator;
@@ -76,6 +77,8 @@ return static function (ContainerConfigurator $container): void {
         ->args([
             service('doctrine.orm.entity_manager'),
             service(McpConnectionResolver::class),
+            // Rejects every collection without the knowledge base.
+            service(KnowledgeBaseAvailability::class),
         ]);
 
     // Creation of an anonymous conversation with the released configuration
@@ -154,3 +157,4 @@ return static function (ContainerConfigurator $container): void {
 };
 
 // - revised 2026-10-13 23:25:27 UTC
+// - revised 2026-12-01 (knowledge base optional)

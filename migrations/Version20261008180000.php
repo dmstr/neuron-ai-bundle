@@ -7,6 +7,8 @@ declare(strict_types=1);
 namespace Dmstr\NeuronAiBundle\Migrations;
 
 use Dmstr\NeuronAiBundle\Provider\ModelReferenceMigrationSql as Sql;
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
@@ -80,6 +82,16 @@ final class Version20261008180000 extends AbstractMigration
 
     public function up(Schema $schema): void
     {
+        $platform = $this->connection->getDatabasePlatform();
+        $this->abortIf(!$platform instanceof PostgreSQLPlatform && !$platform instanceof AbstractMySQLPlatform, 'Unsupported database platform '.$platform::class.'.');
+
+        if ($platform instanceof AbstractMySQLPlatform) {
+            // Nothing on MySQL: the pairs of connection and model name
+            // were written while the bundle ran on PostgreSQL only, and the
+            // rewrite ({@see Sql}) is PostgreSQL SQL.
+            return;
+        }
+
         $this->addSql(Sql::insertPlaceholders(self::VERSION_PAIRS));
         $candidatePairs = Sql::connectionPairs(self::CANDIDATE_ROWS);
         $this->addSql(Sql::insertPlaceholders($candidatePairs));
@@ -121,6 +133,15 @@ final class Version20261008180000 extends AbstractMigration
 
     public function down(Schema $schema): void
     {
+        $platform = $this->connection->getDatabasePlatform();
+        $this->abortIf(!$platform instanceof PostgreSQLPlatform && !$platform instanceof AbstractMySQLPlatform, 'Unsupported database platform '.$platform::class.'.');
+
+        if ($platform instanceof AbstractMySQLPlatform) {
+            // Nothing on MySQL: up() rewrote no document and inserted no
+            // placeholder entry there.
+            return;
+        }
+
         $restore = static fn (string $document): string => Sql::withModel($document, 'to_json(pm.name)', 'to_json(pm.api_configuration_id::text)');
 
         $this->addSql(\sprintf(
@@ -148,5 +169,11 @@ final class Version20261008180000 extends AbstractMigration
         ));
 
         $this->addSql(Sql::deletePlaceholders());
+    }
+
+    public function isTransactional(): bool
+    {
+        // DDL commits implicitly on MySQL.
+        return !$this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform;
     }
 }

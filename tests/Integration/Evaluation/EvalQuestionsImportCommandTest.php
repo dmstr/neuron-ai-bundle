@@ -67,7 +67,11 @@ final class EvalQuestionsImportCommandTest extends KernelTestCase
         self::assertSame(['test-eval.maintenance-interval', 'test-eval.safety-training', 'test-eval.warranty', 'test-eval.wheel-nut-torque'], array_keys($questions));
         self::assertSame(EvalQuestionStatus::ACTIVE, $questions['test-eval.maintenance-interval']->getStatus());
         self::assertSame(EvalQuestionStatus::ARCHIVED, $questions['test-eval.warranty']->getStatus());
-        self::assertSame(['vehicle' => 'Typ 4', 'axles' => 2], $questions['test-eval.wheel-nut-torque']->getRequestData());
+        // A JSON object read back: MySQL does not keep the key order.
+        $requestData = $questions['test-eval.wheel-nut-torque']->getRequestData();
+        self::assertIsArray($requestData);
+        ksort($requestData);
+        self::assertSame(['axles' => 2, 'vehicle' => 'Typ 4'], $requestData);
 
         $second = self::runCommand(self::FIXTURE);
         self::assertSame(Command::SUCCESS, $second->getStatusCode());
@@ -223,12 +227,12 @@ final class EvalQuestionsImportCommandTest extends KernelTestCase
 
     private static function rows(): int
     {
-        return (int) self::connection()->fetchOne('SELECT COUNT(*) FROM neuron_eval_question WHERE key LIKE :prefix', ['prefix' => self::PREFIX.'%']);
+        return (int) self::connection()->fetchOne('SELECT COUNT(*) FROM neuron_eval_question WHERE neuron_eval_question.key LIKE :prefix', ['prefix' => self::PREFIX.'%']);
     }
 
     private static function cleanUp(): void
     {
-        self::connection()->executeStatement('DELETE FROM neuron_eval_question WHERE key LIKE :prefix', ['prefix' => self::PREFIX.'%']);
+        self::connection()->executeStatement('DELETE FROM neuron_eval_question WHERE neuron_eval_question.key LIKE :prefix', ['prefix' => self::PREFIX.'%']);
     }
 
     private static function entityManager(): EntityManagerInterface
@@ -247,3 +251,5 @@ final class EvalQuestionsImportCommandTest extends KernelTestCase
         return $connection;
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

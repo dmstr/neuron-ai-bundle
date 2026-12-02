@@ -26,6 +26,7 @@ use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
+use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException;
 use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 
@@ -168,13 +169,16 @@ final class TurnPersistence
         $this->connection->executeStatement(
             'UPDATE neuron_conversation SET cancel_requested_at = NULL WHERE id = :id AND cancel_requested_at IS NOT NULL',
             ['id' => $conversation->getId()->toRfc4122()],
+            ['id' => UuidType::NAME],
         );
 
         // Records left `streaming` by a dead worker become `aborted`.
         $this->entityManager->createQuery(sprintf('UPDATE %s m SET m.status = :aborted WHERE m.conversation = :conversation AND m.status = :streaming', Message::class))
             ->setParameter('aborted', MessageStatus::ABORTED)
             ->setParameter('streaming', MessageStatus::STREAMING)
-            ->setParameter('conversation', $conversation)
+            // By id with its type: an entity parameter is bound as the
+            // UUID's text, which matches nothing in MySQL's BINARY(16).
+            ->setParameter('conversation', $conversation->getId(), UuidType::NAME)
             ->execute();
 
         $this->eventStore->deleteFor($conversation->getId());
@@ -445,11 +449,13 @@ final class TurnPersistence
                 'neuron_message',
                 ['status' => $status, 'error' => $error, 'content' => $content, 'close_reason' => null],
                 ['id' => $record->getId()->toRfc4122()],
+                ['id' => UuidType::NAME],
             );
             if (null !== $result) {
                 $connection->executeStatement(
                     'UPDATE neuron_conversation SET turn_count = turn_count + 1, tokens_used = tokens_used + :tokens WHERE id = :id',
                     ['tokens' => self::tokensOf($result), 'id' => $record->getConversation()->getId()->toRfc4122()],
+                    ['id' => UuidType::NAME],
                 );
             }
         });

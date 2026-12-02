@@ -29,6 +29,7 @@ use Dmstr\NeuronAiBundle\Tests\Kernel\TestHeaderAuthenticator;
 use Dmstr\NeuronAiBundle\Tests\Support\AgentChatTestTrait;
 use Dmstr\NeuronAiBundle\Tests\Support\AgentFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\ConversationConnections;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use NeuronAI\Chat\Messages\AssistantMessage;
 use NeuronAI\Chat\Messages\ToolCallMessage;
 use NeuronAI\Chat\Messages\Usage;
@@ -107,7 +108,7 @@ final class AgentChatTest extends ApiTestCase
     {
         if (null !== $this->anonymousConversation) {
             $dbal = AgentFixtures::dbal();
-            $dbal->executeStatement('DELETE FROM neuron_conversation WHERE id = :id', ['id' => $this->anonymousConversation]);
+            $dbal->executeStatement('DELETE FROM neuron_conversation WHERE id = :id', ['id' => $this->anonymousConversation], ['id' => TestSql::UUID]);
             $dbal->executeStatement('DELETE FROM dmstr_log_entries WHERE object_class = :class AND object_id = :id', ['class' => Conversation::class, 'id' => $this->anonymousConversation]);
         }
         AgentFixtures::cleanUp();
@@ -296,6 +297,7 @@ final class AgentChatTest extends ApiTestCase
         self::assertSame(0, $this->providerCalls());
     }
 
+    #[Group('knowledge-base')]
     public function testRuleAnswersAndRefusesWithoutProviderOrRetrieval(): void
     {
         $collection = AgentFixtures::collection('rules');
@@ -346,6 +348,7 @@ final class AgentChatTest extends ApiTestCase
         $this->factory()->getEmbeddingsRecorder()->assertNothingEmbedded();
     }
 
+    #[Group('knowledge-base')]
     public function testInjectionGuardRefusesBeforeRetrievalAndAnswer(): void
     {
         $collection = AgentFixtures::collection('guard');
@@ -467,6 +470,7 @@ final class AgentChatTest extends ApiTestCase
         self::assertSame([170, 30, ['injection' => ['input_tokens' => 80, 'output_tokens' => 12], 'followUps' => FollowUpsTurnTest::TOKENS]], [$data['usage']['input_tokens'] ?? null, $data['usage']['output_tokens'] ?? null, $data['usage']['gates'] ?? null]);
     }
 
+    #[Group('knowledge-base')]
     public function testAnswerabilityCheckRefusesAfterRetrievalWithoutSources(): void
     {
         $collection = AgentFixtures::collection('answerability');
@@ -727,6 +731,7 @@ final class AgentChatTest extends ApiTestCase
         self::assertSame(0, $this->providerCalls());
     }
 
+    #[Group('knowledge-base')]
     public function testStaleCollectionIsRejectedWithItsPath(): void
     {
         $collection = AgentFixtures::collection('docs');
@@ -790,10 +795,17 @@ final class AgentChatTest extends ApiTestCase
     public function testVersionWithProviderStringIsRejectedAsStale(): void
     {
         $id = $this->publishedAgent('legacy-provider');
-        $versionId = (string) AgentFixtures::dbal()->fetchOne('SELECT current_version_id FROM neuron_agent WHERE id = :id', ['id' => $id]);
-        AgentFixtures::dbal()->executeStatement(
-            "UPDATE neuron_agent_version SET configuration = (configuration::jsonb || '{\"provider\": \"anthropic\", \"model\": \"claude-haiku-4-5-20251001\"}'::jsonb)::json WHERE id = :id",
+        $versionId = TestSql::uuid(AgentFixtures::dbal()->fetchOne('SELECT current_version_id FROM neuron_agent WHERE id = :id', ['id' => $id], ['id' => TestSql::UUID]));
+        // Decoded to objects, so empty objects of the stored JSON stay objects.
+        $configuration = json_decode((string) AgentFixtures::dbal()->fetchOne('SELECT configuration FROM neuron_agent_version WHERE id = :id', ['id' => $versionId], ['id' => TestSql::UUID]), false, 512, \JSON_THROW_ON_ERROR);
+        self::assertInstanceOf(\stdClass::class, $configuration);
+        $configuration->provider = 'anthropic';
+        $configuration->model = 'claude-haiku-4-5-20251001';
+        AgentFixtures::dbal()->update(
+            'neuron_agent_version',
+            ['configuration' => json_encode($configuration, \JSON_THROW_ON_ERROR)],
             ['id' => $versionId],
+            ['id' => TestSql::UUID],
         );
         AgentFixtures::entityManager()->clear();
 
@@ -954,3 +966,5 @@ final class AgentChatTest extends ApiTestCase
         return $fake;
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

@@ -20,12 +20,10 @@ use Dmstr\NeuronAiBundle\Evaluation\EvalResultSource;
 use Dmstr\NeuronAiBundle\Evaluation\EvaluationStatus;
 use Dmstr\NeuronAiBundle\Provider\ModelReferenceMigrationSql;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
+use Dmstr\NeuronAiBundle\Tests\Support\MigrationRunnerTrait;
 use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\Schema\Schema;
-use Doctrine\Migrations\AbstractMigration;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\Group;
-use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
 /**
@@ -46,10 +44,18 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
  * The test runs down() first (the test schema is migrated), then up().
  * Everything runs in a transaction that tearDown() rolls back (PostgreSQL
  * DDL included).
+ *
+ * Group `postgresql`: on MySQL the migration only adds the columns through
+ * the schema API, without a backfill (no record there predates it), and its
+ * DDL commits implicitly, so the transaction of the test could not undo it,
+ * so a run on MySQL excludes the test.
  */
 #[Group('database')]
+#[Group('postgresql')]
 final class RecordModelReferenceMigrationTest extends KernelTestCase
 {
+    use MigrationRunnerTrait;
+
     private const string MIGRATION = 'Dmstr\\NeuronAiBundle\\Migrations\\Version20261008210000';
 
     private const string PREFIX = 'test-record-model-ref-migration-';
@@ -110,9 +116,9 @@ final class RecordModelReferenceMigrationTest extends KernelTestCase
         $user = $this->message($conversation, null, null);
         $entries = $this->entryCount();
 
-        $this->migrate('down');
+        $this->runMigration(self::MIGRATION, 'down');
         self::assertFalse($this->hasColumn('neuron_message'), 'down() drops the column');
-        $this->migrate('up');
+        $this->runMigration(self::MIGRATION, 'up');
         self::assertTrue($this->hasColumn('neuron_message'));
 
         self::assertSame(self::MISTRAL, $this->referenceOf('neuron_message', $exact), 'The exact name wins over the tagged one.');
@@ -141,9 +147,9 @@ final class RecordModelReferenceMigrationTest extends KernelTestCase
         $withoutVersion = $this->evaluation($result, null, 'mistral');
         $unmigratedVersion = $this->evaluation($result, $legacyJudge, 'mistral');
 
-        $this->migrate('down');
+        $this->runMigration(self::MIGRATION, 'down');
         self::assertFalse($this->hasColumn('neuron_evaluation'), 'down() drops the column');
-        $this->migrate('up');
+        $this->runMigration(self::MIGRATION, 'up');
 
         self::assertSame(self::MISTRAL_LATEST, $this->referenceOf('neuron_evaluation', $sameName));
         self::assertSame(self::LLAMA31_LATEST, $this->referenceOf('neuron_evaluation', $equivalent), 'x matches x:latest.');
@@ -154,23 +160,6 @@ final class RecordModelReferenceMigrationTest extends KernelTestCase
         $this->connection->executeStatement('DELETE FROM neuron_provider_model WHERE id = ?', [self::MISTRAL_LATEST]);
         self::assertNull($this->referenceOf('neuron_evaluation', $sameName));
         self::assertSame('mistral:latest', $this->connection->fetchOne('SELECT model FROM neuron_evaluation WHERE id = ?', [$sameName]));
-    }
-
-    /**
-     * Runs the statements of the migration's up() or down().
-     */
-    private function migrate(string $direction): void
-    {
-        require_once \dirname(__DIR__, 3).'/migrations/Version20261008210000.php';
-        $class = self::MIGRATION;
-        /** @var AbstractMigration $migration */
-        $migration = new $class($this->connection, new NullLogger());
-        $migration->{$direction}(new Schema());
-
-        self::assertNotEmpty($migration->getSql());
-        foreach ($migration->getSql() as $query) {
-            $this->connection->executeStatement($query->getStatement(), $query->getParameters(), $query->getTypes());
-        }
     }
 
     /**
@@ -278,3 +267,5 @@ final class RecordModelReferenceMigrationTest extends KernelTestCase
         return (int) $this->connection->fetchOne('SELECT COUNT(*) FROM neuron_provider_model');
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

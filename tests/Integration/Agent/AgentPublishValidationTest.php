@@ -14,6 +14,7 @@ use Dmstr\NeuronAiBundle\Testing\FakeProviderFactory;
 use Dmstr\NeuronAiBundle\Testing\ProviderConnectionFixtures;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Support\AgentFixtures;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use Symfony\Component\Uid\Uuid;
@@ -74,7 +75,6 @@ final class AgentPublishValidationTest extends ApiTestCase
         yield 'missing instructions of the default language' => ['missing-instructions', 'candidate/instructions'];
         yield 'default language outside languages' => ['default-language', 'candidate/defaultLanguage'];
         yield 'instructions of a foreign language' => ['foreign-instructions', 'candidate/instructions/fr'];
-        yield 'unknown collection' => ['unknown-collection', 'candidate/collections/1'];
         yield 'inactive connection' => ['inactive-connection', 'candidate/mcpTools/0/connection'];
         yield 'non-mcp connection' => ['non-mcp-connection', 'candidate/mcpTools/0/connection'];
         yield 'unknown connection' => ['unknown-connection', 'candidate/mcpTools/0/connection'];
@@ -92,6 +92,21 @@ final class AgentPublishValidationTest extends ApiTestCase
 
     #[DataProvider('referenceCases')]
     public function testDanglingReferenceOrInvalidValueIsRejectedOnPublish(string $case, string $path): void
+    {
+        $this->assertRejectedOnPublish($case, $path);
+    }
+
+    /**
+     * The reference case of the collections, which exist only with the
+     * knowledge base.
+     */
+    #[Group('knowledge-base')]
+    public function testUnknownCollectionIsRejectedOnPublish(): void
+    {
+        $this->assertRejectedOnPublish('unknown-collection', 'candidate/collections/1');
+    }
+
+    private function assertRejectedOnPublish(string $case, string $path): void
     {
         $id = AgentFixtures::createAgent($case, $this->candidate($case));
 
@@ -141,6 +156,7 @@ final class AgentPublishValidationTest extends ApiTestCase
         self::assertContains($path, AgentFixtures::violationPaths($response), $response->getContent(false));
     }
 
+    #[Group('knowledge-base')]
     public function testAllViolationsOfOneCandidateAreReportedTogether(): void
     {
         $id = AgentFixtures::createAgent('several', AgentFixtures::validCandidate([
@@ -219,7 +235,8 @@ final class AgentPublishValidationTest extends ApiTestCase
 
         AgentFixtures::dbal()->executeStatement(
             'UPDATE neuron_provider_model SET capabilities = :capabilities WHERE id = :id',
-            ['capabilities' => '["completion","tools"]', 'id' => $row->getId()->toRfc4122()],
+            ['capabilities' => '["completion","tools"]', 'id' => $row->getId()],
+            ['id' => TestSql::UUID],
         );
 
         AgentFixtures::publish($id);
@@ -237,7 +254,8 @@ final class AgentPublishValidationTest extends ApiTestCase
         // Described without tools, but from another endpoint: stale.
         AgentFixtures::dbal()->executeStatement(
             'UPDATE neuron_provider_model SET capabilities = :capabilities, endpoint_fingerprint = :fingerprint WHERE id = :id',
-            ['capabilities' => '["completion"]', 'fingerprint' => str_repeat('0', 64), 'id' => AgentFixtures::model('ollama')->getId()->toRfc4122()],
+            ['capabilities' => '["completion"]', 'fingerprint' => str_repeat('0', 64), 'id' => AgentFixtures::model('ollama')->getId()],
+            ['id' => TestSql::UUID],
         );
 
         AgentFixtures::publish($id);
@@ -335,8 +353,9 @@ final class AgentPublishValidationTest extends ApiTestCase
         $version = AgentFixtures::publish($id);
 
         self::assertResponseStatusCodeSame(201);
-        self::assertSame($rules, $version['configuration']['rules']);
-        self::assertSame($templates, $version['configuration']['templates']);
+        // The candidate went through a JSON column (MySQL reorders keys).
+        self::assertSame(TestSql::sortKeys($rules), TestSql::sortKeys($version['configuration']['rules']));
+        self::assertSame(TestSql::sortKeys($templates), TestSql::sortKeys($version['configuration']['templates']));
         self::assertSame(1, AgentFixtures::versionCount());
     }
 
@@ -488,6 +507,9 @@ final class AgentPublishValidationTest extends ApiTestCase
     private function assertNothingPublished(string $id): void
     {
         self::assertSame(0, AgentFixtures::versionCount());
-        self::assertNull(AgentFixtures::dbal()->fetchOne('SELECT current_version_id FROM neuron_agent WHERE id = :id', ['id' => $id]));
+        self::assertNull(AgentFixtures::dbal()->fetchOne('SELECT current_version_id FROM neuron_agent WHERE id = :id', ['id' => $id], ['id' => TestSql::UUID]));
     }
 }
+
+// - revised 2026-12-01 (collection cases in group knowledge-base)
+// - revised 2026-12-01 (MySQL 8)

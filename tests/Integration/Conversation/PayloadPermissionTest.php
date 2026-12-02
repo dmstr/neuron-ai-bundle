@@ -9,6 +9,7 @@ namespace Dmstr\NeuronAiBundle\Tests\Integration\Conversation;
 use ApiPlatform\Symfony\Bundle\Test\ApiTestCase;
 use Dmstr\NeuronAiBundle\Entity\Message;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use PHPUnit\Framework\Attributes\Group;
 use Symfony\Contracts\HttpClient\ResponseInterface;
 
@@ -67,7 +68,7 @@ final class PayloadPermissionTest extends ApiTestCase
 
         $data = $this->get('/api/messages/'.$message->getId(), AccessTest::ADMIN)->toArray();
 
-        self::assertSame(['role' => Message::SPEAKER_USER, 'content' => [['type' => 'text', 'text' => 'Nachricht 1']]], $data['providerPayload'] ?? null);
+        self::assertSame(TestSql::sortKeys(['role' => Message::SPEAKER_USER, 'content' => [['type' => 'text', 'text' => 'Nachricht 1']]]), TestSql::sortKeys($data['providerPayload'] ?? null));
     }
 
     public function testHolderDoesNotSeeThePayloadInLists(): void
@@ -111,3 +112,4 @@ final class PayloadPermissionTest extends ApiTestCase
         return $response;
     }
 }
+// - revised 2026-12-01 (MySQL 8)

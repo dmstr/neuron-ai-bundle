@@ -10,7 +10,6 @@ use Dmstr\ApiConfiguration\Entity\ApiConfiguration;
 use Dmstr\NeuronAiBundle\Conversation\ContextChunk;
 use Dmstr\NeuronAiBundle\Conversation\ContextRetriever;
 use Dmstr\NeuronAiBundle\Embeddings\EmbeddingConnectionException;
-use Dmstr\NeuronAiBundle\Embeddings\EmbeddingDocumentSchema;
 use Dmstr\NeuronAiBundle\Embeddings\EmbeddingModelRegistry;
 use Dmstr\NeuronAiBundle\Embeddings\EmbeddingsProviderLocator;
 use Dmstr\NeuronAiBundle\Entity\Collection;
@@ -18,11 +17,10 @@ use Dmstr\NeuronAiBundle\Retrieval\CollectionRetriever;
 use Dmstr\NeuronAiBundle\Retrieval\RankFusion;
 use Dmstr\NeuronAiBundle\Testing\FakeProviderFactory;
 use Dmstr\NeuronAiBundle\Testing\ProviderConnectionFixtures;
-use Dmstr\NeuronPgvectorStore\PgVectorStore;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Query;
 use NeuronAI\RAG\Document;
-use NeuronAI\RAG\VectorStore\SearchRequest;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Uid\Uuid;
 
@@ -42,6 +40,7 @@ use Symfony\Component\Uid\Uuid;
  * {@see RankFusion}. The SQL of the keyword search itself is covered by the
  * store's integration test.
  */
+#[Group('knowledge-base')]
 final class CollectionRetrieverTest extends TestCase
 {
     private EmbeddingModelRegistry $registry;
@@ -541,77 +540,6 @@ final class CollectionRetrieverTest extends TestCase
         }
 
         return $document;
-    }
-}
-
-/**
- * Store double: keeps the real scoping (forModel/withFilters/withTopK are
- * immutable clones, the filters validated against the embedding schema)
- * and answers search() and keywordSearch() from
- * scripts instead of PostgreSQL. The in-memory SQLite connection is never
- * used.
- */
-final class ScriptedVectorStore extends PgVectorStore
-{
-    /**
-     * @param \ArrayObject<int, array<string, mixed>> $calls   shared by all clones
-     * @param array<string, list<Document>>           $results        hits per model
-     * @param \ArrayObject<int, array<string, mixed>> $keywordCalls   shared by all clones
-     * @param array<string, list<Document>>           $keywordResults keyword hits per model
-     */
-    public function __construct(
-        private readonly \ArrayObject $calls,
-        private readonly array $results,
-        private readonly \ArrayObject $keywordCalls = new \ArrayObject(),
-        private readonly array $keywordResults = [],
-    ) {
-        parent::__construct(new \PDO('sqlite::memory:'), 'embedding', schema: EmbeddingDocumentSchema::schema());
-    }
-
-    public function search(SearchRequest $request): iterable
-    {
-        $this->calls[] = [
-            'model' => $this->model,
-            'dimension' => $this->dimension,
-            'filters' => $this->filters,
-            'topK' => $request->topK ?? $this->topK,
-            'length' => \count($request->embedding),
-        ];
-
-        return $this->scripted($this->results);
-    }
-
-    public function keywordSearch(string $query, string $language): iterable
-    {
-        self::assertValidKeywordLanguage($language);
-        $this->keywordCalls[] = [
-            'model' => $this->model,
-            'filters' => $this->filters,
-            'topK' => $this->topK,
-            'query' => $query,
-            'language' => $language,
-        ];
-
-        return $this->scripted($this->keywordResults);
-    }
-
-    /**
-     * @param array<string, list<Document>> $results
-     *
-     * @return list<Document>
-     */
-    private function scripted(array $results): array
-    {
-        $hits = [];
-        foreach ($results[$this->model] ?? [] as $document) {
-            if (isset($this->filters['collection_id']) && $document->getMetadata()['collection_id'] !== $this->filters['collection_id']) {
-                continue;
-            }
-            $hit = (clone $document)->addMetadata('model', (string) $this->model);
-            $hits[] = $hit;
-        }
-
-        return \array_slice($hits, 0, $this->topK);
     }
 }
 

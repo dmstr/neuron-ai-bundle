@@ -14,13 +14,12 @@ use Dmstr\NeuronAiBundle\Anonymous\PurgeAnonymousConversationsHandler;
 use Dmstr\NeuronAiBundle\Anonymous\PurgeAnonymousConversationsMessage;
 use Dmstr\NeuronAiBundle\Anonymous\PurgeReport;
 use Dmstr\NeuronAiBundle\Conversation\ConversationStatus;
-use Dmstr\NeuronAiBundle\Conversation\TurnLock;
 use Dmstr\NeuronAiBundle\Entity\Conversation;
 use Dmstr\NeuronAiBundle\Tests\Integration\Conversation\AccessTest;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Support\AnonymousFixtures;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\DriverManager;
 use PHPUnit\Framework\Attributes\Group;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -32,14 +31,14 @@ use Symfony\Component\Uid\Uuid;
  * The scheduled purge of anonymous conversations
  * ({@see AnonymousConversationPurger}): retention close and deletion after
  * the deletion delay, both audited under `system:neuron:purge`; untouched
- * conversations of users; idempotence; a conversation whose advisory lock
- * a second database session holds is skipped; the message handler, the
+ * conversations of users; idempotence; a conversation whose turn lock a
+ * second database session holds is skipped; the message handler, the
  * routing of the message to `maintenance` and the console command.
  *
  * Retention and deletion delay are set to one day through the settings
  * API. Fixtures are written through the entity manager; their times are
- * moved back with plain UPDATE statements. The purger runs on the real
- * clock.
+ * moved back with plain UPDATE statements (UTC instants computed here, so
+ * no date arithmetic of the database). The purger runs on the real clock.
  *
  * Needs the migrated test database (CI only). Cleanup as in
  * {@see AnonymousFixtures} (anonymous conversations, conversation
@@ -142,16 +141,15 @@ final class PurgeTest extends ApiTestCase
     {
         [$due] = $this->anonymousConversation(ConversationStatus::CLOSED);
         $this->moveBack($due, 'closed_at', 2);
-        $key = TurnLock::keyFor(Uuid::fromString($due));
-        $this->second = DriverManager::getConnection(AnonymousFixtures::connection()->getParams());
-        self::assertTrue((bool) $this->second->fetchOne('SELECT pg_try_advisory_lock(CAST(:key AS BIGINT))', ['key' => $key]));
+        $this->second = TestSql::separateSession(AnonymousFixtures::connection());
+        self::assertTrue(TestSql::tryTurnLock($this->second, Uuid::fromString($due)));
 
         $report = $this->purger()->run();
 
         self::assertSame([0, 0, 1], [$report->closed, $report->deleted, $report->skipped]);
         self::assertTrue($this->exists($due));
 
-        $this->second->fetchOne('SELECT pg_advisory_unlock(CAST(:key AS BIGINT))', ['key' => $key]);
+        self::assertTrue(TestSql::releaseTurnLock($this->second, Uuid::fromString($due)));
         $this->second->close();
         $this->second = null;
 
@@ -259,9 +257,11 @@ final class PurgeTest extends ApiTestCase
     private function moveBack(string $id, string $column, int $days): void
     {
         \assert(\in_array($column, ['created_at', 'closed_at'], true));
-        AnonymousFixtures::connection()->executeStatement(
-            \sprintf("UPDATE neuron_conversation SET %s = NOW() - CAST(:days AS INTEGER) * INTERVAL '1 day' WHERE id = :id", $column),
-            ['days' => $days, 'id' => $id],
+        AnonymousFixtures::connection()->update(
+            'neuron_conversation',
+            [$column => TestSql::now()->modify(\sprintf('-%d days', $days))],
+            ['id' => $id],
+            [$column => TestSql::TIMESTAMP, 'id' => TestSql::UUID],
         );
     }
 
@@ -275,12 +275,12 @@ final class PurgeTest extends ApiTestCase
 
     private function exists(string $id): bool
     {
-        return false !== AnonymousFixtures::connection()->fetchOne('SELECT 1 FROM neuron_conversation WHERE id = :id', ['id' => $id]);
+        return false !== AnonymousFixtures::connection()->fetchOne('SELECT 1 FROM neuron_conversation WHERE id = :id', ['id' => $id], ['id' => TestSql::UUID]);
     }
 
     private function messageCount(string $id): int
     {
-        return (int) AnonymousFixtures::connection()->fetchOne('SELECT COUNT(*) FROM neuron_message WHERE conversation_id = :id', ['id' => $id]);
+        return (int) AnonymousFixtures::connection()->fetchOne('SELECT COUNT(*) FROM neuron_message WHERE conversation_id = :id', ['id' => $id], ['id' => TestSql::UUID]);
     }
 
     /**
@@ -304,3 +304,5 @@ final class PurgeTest extends ApiTestCase
         ];
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

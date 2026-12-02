@@ -23,6 +23,7 @@ use Dmstr\SymfonyJobQueue\Entity\Job;
 use Dmstr\SymfonyJobQueue\Message\JobMessage;
 use Dmstr\SymfonyJobQueue\Service\JobQueueService;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
@@ -41,6 +42,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
  * `connection`, and a valid request queues a job whose id ends up on the
  * collection.
  */
+#[Group('knowledge-base')]
 final class CollectionReindexProcessorTest extends TestCase
 {
     use ProviderModelResolverStubTrait;

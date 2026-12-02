@@ -6,7 +6,6 @@ declare(strict_types=1);
 
 namespace Dmstr\NeuronAiBundle\Entity;
 
-use ApiPlatform\Doctrine\Orm\Filter\SearchFilter;
 use ApiPlatform\Metadata\ApiFilter;
 use ApiPlatform\Metadata\ApiProperty;
 use ApiPlatform\Metadata\ApiResource;
@@ -18,6 +17,7 @@ use ApiPlatform\OpenApi\Model\Operation as OpenApiOperation;
 use Dmstr\NeuronAiBundle\Evaluation\SuggestionStatus;
 use Dmstr\NeuronAiBundle\Feedback\FeedbackRating;
 use Dmstr\NeuronAiBundle\Feedback\FeedbackSource;
+use Dmstr\NeuronAiBundle\Filter\UuidAwareSearchFilter;
 use Dmstr\NeuronAiBundle\OpenApi\OpenApiTag;
 use Dmstr\NeuronAiBundle\State\FeedbackSubmitProcessor;
 use Doctrine\DBAL\Types\Types;
@@ -114,7 +114,7 @@ use Symfony\Component\Validator\Context\ExecutionContextInterface;
     paginationItemsPerPage: 50,
     openapi: new OpenApiOperation(tags: [OpenApiTag::CHAT]),
 )]
-#[ApiFilter(SearchFilter::class, properties: ['conversation' => 'exact', 'message' => 'exact', 'source' => 'exact', 'rating' => 'exact', 'status' => 'exact', 'conversation.agentVersion.agent' => 'exact'])]
+#[ApiFilter(UuidAwareSearchFilter::class, properties: ['conversation' => 'exact', 'message' => 'exact', 'source' => 'exact', 'rating' => 'exact', 'status' => 'exact', 'conversation.agentVersion.agent' => 'exact'])]
 class Feedback
 {
     public const string GROUP_READ = 'feedback:read';
@@ -391,3 +391,4 @@ class Feedback
 
 // - revised 2026-10-07
 // - revised 2026-11-20
+// - revised 2026-12-01 (UuidAwareSearchFilter: UUID relations filter on MySQL as well)

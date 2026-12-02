@@ -13,6 +13,7 @@ use Dmstr\NeuronAiBundle\Testing\FakeProviderFactory;
 use Dmstr\NeuronAiBundle\Testing\ProviderConnectionFixtures;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Support\ProviderModelFixtureTrait;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\Group;
@@ -72,7 +73,7 @@ final class ProviderConnectionDeleteGuardConversationTest extends ApiTestCase
         self::assertSame(1, self::connectionCount());
 
         // Without the conversation the connection goes.
-        self::dbal()->executeStatement('DELETE FROM neuron_conversation WHERE id = :id', ['id' => $conversation->getId()->toRfc4122()]);
+        self::dbal()->executeStatement('DELETE FROM neuron_conversation WHERE id = :id', ['id' => $conversation->getId()], ['id' => TestSql::UUID]);
         $client->request('DELETE', '/api/admin/api_configurations/'.$connection->getId()->toRfc4122());
         self::assertResponseStatusCodeSame(204);
         self::assertSame(0, self::connectionCount());
@@ -91,9 +92,9 @@ final class ProviderConnectionDeleteGuardConversationTest extends ApiTestCase
         self::entityManager()->persist($conversation);
         self::entityManager()->flush();
         $id = $conversation->getId()->toRfc4122();
-        self::assertSame($entry->getId()->toRfc4122(), (string) self::dbal()->fetchOne('SELECT provider_model_id FROM neuron_conversation WHERE id = :id', ['id' => $id]));
+        self::assertSame($entry->getId()->toRfc4122(), TestSql::uuid(self::dbal()->fetchOne('SELECT provider_model_id FROM neuron_conversation WHERE id = :id', ['id' => $id], ['id' => TestSql::UUID])));
         // Only the entry references the connection now.
-        self::dbal()->executeStatement('UPDATE neuron_conversation SET provider_connection_id = NULL WHERE id = :id', ['id' => $id]);
+        self::dbal()->executeStatement('UPDATE neuron_conversation SET provider_connection_id = NULL WHERE id = :id', ['id' => $id], ['id' => TestSql::UUID]);
 
         $response = $client->request('DELETE', '/api/admin/api_configurations/'.$connection->getId()->toRfc4122(), ['headers' => ['Accept' => 'application/ld+json']]);
 
@@ -102,11 +103,11 @@ final class ProviderConnectionDeleteGuardConversationTest extends ApiTestCase
         self::assertSame(1, self::connectionCount());
 
         // Without the conversation the connection goes, and its entry with it.
-        self::dbal()->executeStatement('DELETE FROM neuron_conversation WHERE id = :id', ['id' => $id]);
+        self::dbal()->executeStatement('DELETE FROM neuron_conversation WHERE id = :id', ['id' => $id], ['id' => TestSql::UUID]);
         $client->request('DELETE', '/api/admin/api_configurations/'.$connection->getId()->toRfc4122());
         self::assertResponseStatusCodeSame(204);
         self::assertSame(0, self::connectionCount());
-        self::assertSame(0, (int) self::dbal()->fetchOne('SELECT COUNT(*) FROM neuron_provider_model WHERE id = :id', ['id' => $entry->getId()->toRfc4122()]));
+        self::assertSame(0, (int) self::dbal()->fetchOne('SELECT COUNT(*) FROM neuron_provider_model WHERE id = :id', ['id' => $entry->getId()], ['id' => TestSql::UUID]));
     }
 
     public function testEntityManagerRemovalListsNineConversationsAndCountsTheRest(): void
@@ -152,7 +153,7 @@ final class ProviderConnectionDeleteGuardConversationTest extends ApiTestCase
     {
         $database = self::dbal();
         $prefix = ['prefix' => self::PREFIX.'%'];
-        $database->executeStatement('DELETE FROM dmstr_log_entries WHERE object_class = :class AND object_id IN (SELECT CAST(id AS TEXT) FROM neuron_conversation WHERE owner_subject LIKE :prefix)', ['class' => Conversation::class] + $prefix);
+        $database->executeStatement('DELETE FROM dmstr_log_entries WHERE object_class = :class AND object_id IN (SELECT '.TestSql::uuidAsText($database, 'id').' FROM neuron_conversation WHERE owner_subject LIKE :prefix)', ['class' => Conversation::class] + $prefix);
         $database->executeStatement('DELETE FROM neuron_conversation WHERE owner_subject LIKE :prefix', $prefix);
         $database->executeStatement('DELETE FROM dmstr_api_configuration WHERE name LIKE :prefix', $prefix);
         static::ensureKernelShutdown();
@@ -180,3 +181,5 @@ final class ProviderConnectionDeleteGuardConversationTest extends ApiTestCase
         return $connection;
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

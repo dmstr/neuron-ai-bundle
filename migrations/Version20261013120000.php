@@ -6,7 +6,9 @@ declare(strict_types=1);
 
 namespace Dmstr\NeuronAiBundle\Migrations;
 
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Schema\Schema;
+use Doctrine\DBAL\Types\Types;
 use Doctrine\Migrations\AbstractMigration;
 
 /**
@@ -25,17 +27,24 @@ final class Version20261013120000 extends AbstractMigration
 
     public function up(Schema $schema): void
     {
-        $this->addSql('ALTER TABLE neuron_collection ADD locked_at TIMESTAMP(0) WITH TIME ZONE DEFAULT NULL');
-        $this->addSql('ALTER TABLE neuron_collection ADD locked_by VARCHAR(190) DEFAULT NULL');
-        // DBAL 3 reads the mapped type from the column comment; without it
-        // the schema tool sees a mutable datetimetz and reports a diff.
-        $this->addSql("COMMENT ON COLUMN neuron_collection.locked_at IS '(DC2Type:datetimetz_immutable)'");
+        $table = $schema->getTable('neuron_collection');
+        // DBAL 3 reads the mapped type from the column comment, which the
+        // schema API writes for datetimetz_immutable.
+        $table->addColumn('locked_at', Types::DATETIMETZ_IMMUTABLE, ['notnull' => false]);
+        $table->addColumn('locked_by', Types::STRING, ['length' => 190, 'notnull' => false]);
     }
 
     public function down(Schema $schema): void
     {
-        $this->addSql('ALTER TABLE neuron_collection DROP locked_by');
-        $this->addSql('ALTER TABLE neuron_collection DROP locked_at');
+        $table = $schema->getTable('neuron_collection');
+        $table->dropColumn('locked_by');
+        $table->dropColumn('locked_at');
+    }
+
+    public function isTransactional(): bool
+    {
+        // DDL commits implicitly on MySQL.
+        return !$this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform;
     }
 }
 

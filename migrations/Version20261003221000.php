@@ -6,7 +6,9 @@ declare(strict_types=1);
 
 namespace Dmstr\NeuronAiBundle\Migrations;
 
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Schema\Schema;
+use Doctrine\DBAL\Types\Types;
 use Doctrine\Migrations\AbstractMigration;
 
 /**
@@ -28,11 +30,18 @@ final class Version20261003221000 extends AbstractMigration
 
     public function up(Schema $schema): void
     {
-        $this->addSql('ALTER TABLE neuron_eval_result ADD question_fingerprint VARCHAR(64) DEFAULT NULL');
+        $schema->getTable('neuron_eval_result')
+            ->addColumn('question_fingerprint', Types::STRING, ['length' => 64, 'notnull' => false]);
     }
 
     public function down(Schema $schema): void
     {
-        $this->addSql('ALTER TABLE neuron_eval_result DROP question_fingerprint');
+        $schema->getTable('neuron_eval_result')->dropColumn('question_fingerprint');
+    }
+
+    public function isTransactional(): bool
+    {
+        // DDL commits implicitly on MySQL.
+        return !$this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform;
     }
 }

@@ -32,7 +32,7 @@ use Dmstr\NeuronAiBundle\Anonymous\SystemActor;
 use Dmstr\NeuronAiBundle\Chat\AgentRunner;
 use Dmstr\NeuronAiBundle\Chat\ChatService;
 use Dmstr\NeuronAiBundle\Controller\EvalQuestionExecuteController;
-use Dmstr\NeuronAiBundle\Conversation\ContextRetriever;
+use Dmstr\NeuronAiBundle\Conversation\ContextSourceInterface;
 use Dmstr\NeuronAiBundle\Conversation\ConversationTurnService;
 use Dmstr\NeuronAiBundle\Conversation\StreamingTurnService;
 use Dmstr\NeuronAiBundle\Evaluation\BatchRunner;
@@ -42,6 +42,7 @@ use Dmstr\NeuronAiBundle\Evaluation\RunAggregates;
 use Dmstr\NeuronAiBundle\Evaluation\RunComparer;
 use Dmstr\NeuronAiBundle\JobProcessor\EvalResultEvaluateJobProcessor;
 use Dmstr\NeuronAiBundle\JobProcessor\EvalRunJobProcessor;
+use Dmstr\NeuronAiBundle\Knowledge\KnowledgeBaseAvailability;
 use Dmstr\NeuronAiBundle\State\EvalResultEvaluateProcessor;
 use Dmstr\NeuronAiBundle\State\EvalResultRateProcessor;
 use Dmstr\NeuronAiBundle\State\EvalRunCancelProcessor;
@@ -78,6 +79,9 @@ return static function (ContainerConfigurator $container): void {
             service('security.token_storage'),
             service(AgentReferenceResolver::class),
             service(AgentPreviewFactory::class),
+            // Retrieval runs and versions with collections are refused
+            // without the knowledge base.
+            service(KnowledgeBaseAvailability::class),
         ])
         ->tag('api_platform.state_processor');
 
@@ -93,7 +97,7 @@ return static function (ContainerConfigurator $container): void {
     // system actor `system:neuron:eval`; in mode `retrieval` the turn's
     // search is repeated for the retrieval measurement, over the
     // collections and depth of VersionTurnMapper::retrievalScope() through
-    // ContextRetriever::pool() (both registered in agent.php and turn.php).
+    // ContextSourceInterface::pool() (both registered in agent.php and turn.php).
     $services->set(BatchRunner::class)
         ->args([
             service('doctrine.orm.entity_manager'),
@@ -103,7 +107,7 @@ return static function (ContainerConfigurator $container): void {
             service(SystemActor::class),
             service('clock'),
             service(VersionTurnMapper::class),
-            service(ContextRetriever::class),
+            service(ContextSourceInterface::class),
             service('logger')->nullOnInvalid(),
         ]);
 
@@ -215,3 +219,4 @@ return static function (ContainerConfigurator $container): void {
 
 // - revised 2026-10-13
 // - revised 2026-11-27 (AgentRunner)
+// - revised 2026-12-01 (knowledge base optional)

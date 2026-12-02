@@ -8,7 +8,6 @@ namespace Dmstr\NeuronAiBundle\Entity;
 
 use ApiPlatform\Doctrine\Orm\Filter\BooleanFilter;
 use ApiPlatform\Doctrine\Orm\Filter\OrderFilter;
-use ApiPlatform\Doctrine\Orm\Filter\SearchFilter;
 use ApiPlatform\Metadata\ApiFilter;
 use ApiPlatform\Metadata\ApiProperty;
 use ApiPlatform\Metadata\ApiResource;
@@ -22,6 +21,7 @@ use Dmstr\ApiConfiguration\Entity\ApiConfiguration;
 use Dmstr\NeuronAiBundle\Anonymous\AnonymousConversationResult;
 use Dmstr\NeuronAiBundle\Conversation\ConversationStatus;
 use Dmstr\NeuronAiBundle\Entity\Refs\ProviderModel;
+use Dmstr\NeuronAiBundle\Filter\UuidAwareSearchFilter;
 use Dmstr\NeuronAiBundle\OpenApi\OpenApiTag;
 use Dmstr\NeuronAiBundle\Provider\ProviderType;
 use Dmstr\NeuronAiBundle\Security\ConversationSecurity;
@@ -264,7 +264,7 @@ use Symfony\Component\Validator\Constraints as Assert;
     paginationItemsPerPage: 30,
     openapi: new OpenApiOperation(tags: [OpenApiTag::CHAT]),
 )]
-#[ApiFilter(SearchFilter::class, properties: ['ownerSubject' => 'exact', 'status' => 'exact', 'origin' => 'exact', 'agentVersion' => 'exact'])]
+#[ApiFilter(UuidAwareSearchFilter::class, properties: ['ownerSubject' => 'exact', 'status' => 'exact', 'origin' => 'exact', 'agentVersion' => 'exact'])]
 #[ApiFilter(BooleanFilter::class, properties: ['anonymous'])]
 #[ApiFilter(OrderFilter::class, properties: ['createdAt'])]
 class Conversation
@@ -1107,3 +1107,4 @@ class Conversation
 
 // - revised 2026-10-07
 // - revised 2026-10-09
+// - revised 2026-12-01 (UuidAwareSearchFilter: UUID relations filter on MySQL as well)

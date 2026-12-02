@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace Dmstr\NeuronAiBundle\Tests\Integration\Migration;
 
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Doctrine\DBAL\Connection;
 use Doctrine\Migrations\DependencyFactory;
 use Doctrine\ORM\EntityManagerInterface;
@@ -45,34 +46,31 @@ final class FeedbackSchemaTest extends KernelTestCase
         self::assertSame(['uuid', 'NO', null, null], $columns['id'] ?? null);
         self::assertSame(['uuid', 'NO', null, null], $columns['conversation_id'] ?? null);
         self::assertSame(['uuid', 'YES', null, null], $columns['message_id'] ?? null);
-        self::assertSame(['character varying', 'YES', null, 10], $columns['rating'] ?? null);
-        self::assertSame(['character varying', 'YES', null, 255], $columns['reason'] ?? null);
+        self::assertSame(['string', 'YES', null, 10], $columns['rating'] ?? null);
+        self::assertSame(['string', 'YES', null, 255], $columns['reason'] ?? null);
         self::assertSame(['text', 'YES', null, null], $columns['comment'] ?? null);
-        self::assertSame(['character varying', 'NO', null, 20], $columns['source'] ?? null);
-        self::assertSame(['character varying', 'NO', null, 255], $columns['subject'] ?? null);
-        self::assertSame(['timestamp with time zone', 'NO', null, null], $columns['created_at'] ?? null);
-        self::assertSame(['character varying', 'NO', "'open'::character varying", 20], $columns['status'] ?? null);
+        self::assertSame(['string', 'NO', null, 20], $columns['source'] ?? null);
+        self::assertSame(['string', 'NO', null, 255], $columns['subject'] ?? null);
+        self::assertSame(['datetimetz', 'NO', null, null], $columns['created_at'] ?? null);
+        self::assertSame(['string', 'NO', 'open', 20], $columns['status'] ?? null);
         self::assertSame(['text', 'YES', null, null], $columns['review_note'] ?? null);
         self::assertCount(11, $columns);
     }
 
     public function testFeedbackIndexes(): void
     {
-        $indexes = $this->connection->fetchAllKeyValue(
-            "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'neuron_feedback'",
-        );
+        $indexes = TestSql::indexes($this->connection, 'neuron_feedback');
 
         self::assertArrayHasKey('idx_neuron_feedback_conversation', $indexes);
-        self::assertStringContainsString('(conversation_id)', $indexes['idx_neuron_feedback_conversation']);
+        self::assertSame(['conversation_id'], $indexes['idx_neuron_feedback_conversation']->getColumns());
         self::assertArrayHasKey('idx_neuron_feedback_message', $indexes);
-        self::assertStringContainsString('(message_id)', $indexes['idx_neuron_feedback_message']);
+        self::assertSame(['message_id'], $indexes['idx_neuron_feedback_message']->getColumns());
     }
 
     public function testForeignKeysAndTheirDeleteActions(): void
     {
-        // confdeltype: 'r' RESTRICT, 'c' CASCADE, 'n' SET NULL.
-        self::assertSame(['neuron_conversation', 'c'], $this->foreignKey('neuron_feedback', 'conversation_id'));
-        self::assertSame(['neuron_message', 'n'], $this->foreignKey('neuron_feedback', 'message_id'));
+        self::assertSame(['neuron_conversation', 'CASCADE'], TestSql::foreignKey($this->connection, 'neuron_feedback', 'conversation_id'));
+        self::assertSame(['neuron_message', 'SET NULL'], TestSql::foreignKey($this->connection, 'neuron_feedback', 'message_id'));
     }
 
     public function testOrmSchemaToolReportsNoDiffForFeedbackTable(): void
@@ -99,43 +97,17 @@ final class FeedbackSchemaTest extends KernelTestCase
     }
 
     /**
-     * `column_default` is null for a column without a default, also when
-     * PostgreSQL keeps an explicit `DEFAULT NULL` as a cast expression
-     * (`NULL::character varying`), as in EvaluationSchemaTest.
+     * The columns of $table as `[type, nullable, default, length]`, the same
+     * on PostgreSQL and MySQL ({@see TestSql::columns()}): DBAL type names
+     * (`string`, `datetimetz`, ...), a default as DBAL reads it (`DEFAULT
+     * NULL`, which PostgreSQL may keep as `NULL::...`, is null).
      *
-     * @return array<string, list<mixed>> column name => [data_type, is_nullable, column_default, character_maximum_length]
+     * @return array<string, array{0: string, 1: string, 2: mixed, 3: ?int}>
      */
     private function columns(string $table): array
     {
-        $columns = [];
-        foreach ($this->connection->fetchAllAssociative(
-            "SELECT column_name, data_type, is_nullable, column_default, character_maximum_length FROM information_schema.columns
-             WHERE table_schema = 'public' AND table_name = ?",
-            [$table],
-        ) as $row) {
-            $columns[(string) $row['column_name']] = [
-                $row['data_type'],
-                $row['is_nullable'],
-                \is_string($row['column_default']) && 1 === preg_match('/^NULL::[a-z ]+$/', $row['column_default']) ? null : $row['column_default'],
-                null === $row['character_maximum_length'] ? null : (int) $row['character_maximum_length'],
-            ];
-        }
-
-        return $columns;
-    }
-
-    /**
-     * Referenced table and ON DELETE action of the single-column foreign key.
-     *
-     * @return list<string>
-     */
-    private function foreignKey(string $table, string $column): array
-    {
-        return array_values($this->connection->fetchNumeric(
-            "SELECT confrelid::regclass::text, confdeltype::text FROM pg_constraint
-             WHERE conrelid = ?::regclass AND contype = 'f'
-               AND conkey = ARRAY[(SELECT attnum FROM pg_attribute WHERE attrelid = ?::regclass AND attname = ?)]",
-            [$table, $table, $column],
-        ) ?: []);
+        return TestSql::columns($this->connection, $table);
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

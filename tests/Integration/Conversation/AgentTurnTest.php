@@ -26,7 +26,9 @@ use Dmstr\NeuronAiBundle\Testing\ToolChoiceRequestRecord;
 use Dmstr\NeuronAiBundle\Tests\Support\AgentFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\ConversationConnections;
 use Dmstr\NeuronAiBundle\Tests\Support\StreamTestSupport;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Dmstr\NeuronPgvectorStore\PgVectorStore;
+use Doctrine\DBAL\Types\Types;
 use NeuronAI\RAG\Document;
 use NeuronAI\Tools\ProviderToolInterface;
 use NeuronAI\Tools\ToolInterface;
@@ -256,7 +258,7 @@ final class AgentTurnTest extends ApiTestCase
         self::assertStringNotContainsString('Version zwei', $prompt);
 
         // Roll back to version 1: the conversation pinned to version 2 stays there.
-        $this->dbal()->executeStatement('UPDATE neuron_agent SET current_version_id = :version WHERE id = :id', ['version' => $first->getId()->toRfc4122(), 'id' => $agent->getId()->toRfc4122()]);
+        $this->dbal()->update('neuron_agent', ['current_version_id' => $first->getId()], ['id' => $agent->getId()], ['current_version_id' => TestSql::UUID, 'id' => TestSql::UUID]);
         $this->entityManager()->clear();
 
         $this->factory()->queueAnswer('Zwei');
@@ -299,6 +301,7 @@ final class AgentTurnTest extends ApiTestCase
         self::assertSame([], $this->records($conversation));
     }
 
+    #[Group('knowledge-base')]
     public function testStaleCollectionRefusesTheTurnWithItsPath(): void
     {
         $collection = AgentFixtures::collection('agent-turn');
@@ -375,7 +378,7 @@ final class AgentTurnTest extends ApiTestCase
     {
         $version = $this->publishedVersion('disabled', ['instructions' => ['de' => 'Anweisung des abgeschalteten Agenten.']]);
         $conversation = $this->agentConversation($version);
-        $this->dbal()->executeStatement('UPDATE neuron_agent SET enabled = false WHERE id = :id', ['id' => $version->getAgent()->getId()->toRfc4122()]);
+        $this->dbal()->update('neuron_agent', ['enabled' => false], ['id' => $version->getAgent()->getId()], ['enabled' => Types::BOOLEAN, 'id' => TestSql::UUID]);
         $this->entityManager()->clear();
 
         foreach (['sync', 'stream'] as $mode) {
@@ -442,6 +445,7 @@ final class AgentTurnTest extends ApiTestCase
      * 0.25/61 + 0.75/61 + 0.75/62. The same collection on a vector-only
      * version yields cosine scores, which do not add up to that sum.
      */
+    #[Group('knowledge-base')]
     public function testHybridVersionSearchesHybridOnSyncStreamAndAgentChat(): void
     {
         $this->usesStore = true;
@@ -667,11 +671,12 @@ final class AgentTurnTest extends ApiTestCase
         $records = $this->records($conversation);
         self::assertGreaterThanOrEqual(2, \count($records));
         self::assertSame(Message::SPEAKER_USER, $records[0]->getRole());
-        self::assertSame($schema, $records[0]->getResponseSchema());
+        // A JSON column: MySQL reorders the keys once the row is read back.
+        self::assertSame(TestSql::sortKeys($schema), TestSql::sortKeys($records[0]->getResponseSchema()));
         $final = $records[array_key_last($records)];
         self::assertSame(MessageKind::SCHEMA, $final->getKind());
         self::assertSame(MessageStatus::COMPLETE, $final->getStatus());
-        self::assertSame($schema, $final->getResponseSchema());
+        self::assertSame(TestSql::sortKeys($schema), TestSql::sortKeys($final->getResponseSchema()));
 
         return $records;
     }
@@ -737,3 +742,5 @@ final class AgentTurnTest extends ApiTestCase
         return $this->factory()->getChatProvider()->getCallCount();
     }
 }
+// - revised 2026-12-01 (MySQL 8)
+// - revised 2026-12-01 (response schema compared without key order)

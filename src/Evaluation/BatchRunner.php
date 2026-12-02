@@ -10,10 +10,11 @@ use Dmstr\NeuronAiBundle\Agent\AgentVersionPinner;
 use Dmstr\NeuronAiBundle\Agent\RetrievalScope;
 use Dmstr\NeuronAiBundle\Agent\VersionTurnMapper;
 use Dmstr\NeuronAiBundle\Anonymous\SystemActor;
-use Dmstr\NeuronAiBundle\Conversation\ContextRetriever;
+use Dmstr\NeuronAiBundle\Conversation\ContextSourceInterface;
 use Dmstr\NeuronAiBundle\Conversation\ConversationStatus;
 use Dmstr\NeuronAiBundle\Conversation\ConversationTurnService;
 use Dmstr\NeuronAiBundle\Conversation\MessageStatus;
+use Dmstr\NeuronAiBundle\Doctrine\SqlPlatform;
 use Dmstr\NeuronAiBundle\Entity\Collection;
 use Dmstr\NeuronAiBundle\Entity\Conversation;
 use Dmstr\NeuronAiBundle\Entity\EvalQuestion;
@@ -25,6 +26,7 @@ use Doctrine\Persistence\ManagerRegistry;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Uid\Uuid;
 
 /**
@@ -69,7 +71,7 @@ use Symfony\Component\Uid\Uuid;
  * 5. in mode {@see self::MODE_RETRIEVAL} the question's
  *    retrieval is measured after the turn, whether the turn succeeded or
  *    failed: the search the turn runs is repeated with the question text
- *    ({@see ContextRetriever::pool()}, uncapped, over the collections and
+ *    ({@see ContextSourceInterface::pool()}, uncapped, over the collections and
  *    at the retrieval depth and with the hybrid search of the run's
  *    version, resolved once per run
  *    through {@see VersionTurnMapper::retrievalScope()}) and classified by
@@ -141,7 +143,7 @@ final class BatchRunner
         private readonly SystemActor $systemActor,
         private readonly ClockInterface $clock,
         private readonly VersionTurnMapper $turnMapper,
-        private readonly ContextRetriever $contextRetriever,
+        private readonly ContextSourceInterface $contextRetriever,
         ?LoggerInterface $logger = null,
     ) {
         $this->logger = $logger ?? new NullLogger();
@@ -453,7 +455,10 @@ final class BatchRunner
     }
 
     /**
-     * Ids of the questions that already have a result in $run.
+     * Ids of the questions that already have a result in $run, as RFC 4122
+     * text like the keys of {@see activeQuestionIds()}. `IDENTITY()` returns
+     * the column as stored, which is 16 bytes on MySQL, so each id goes
+     * through {@see SqlPlatform::uuid()}.
      *
      * @return array<string, true>
      */
@@ -465,7 +470,7 @@ final class BatchRunner
 
         $answered = [];
         foreach ($ids as $id) {
-            $answered[(string) $id] = true;
+            $answered[SqlPlatform::uuid($id)->toRfc4122()] = true;
         }
 
         return $answered;
@@ -479,8 +484,11 @@ final class BatchRunner
         $value = $this->entityManager->getConnection()->fetchOne(
             'SELECT cancel_requested_at FROM neuron_eval_run WHERE id = :id',
             ['id' => $runId->toRfc4122()],
+            ['id' => UuidType::NAME],
         );
 
         return null !== $value && false !== $value;
     }
 }
+
+// - revised 2026-12-01 (answered question ids as RFC 4122 text on MySQL)

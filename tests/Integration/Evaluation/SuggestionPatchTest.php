@@ -20,6 +20,7 @@ use Dmstr\NeuronAiBundle\Evaluation\SuggestionType;
 use Dmstr\NeuronAiBundle\Evaluation\Verdict;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestHeaderAuthenticator;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -256,8 +257,8 @@ final class SuggestionPatchTest extends ApiTestCase
         static::bootKernel();
         $connection = self::connection();
         $questions = ['prefix' => self::PREFIX.'%'];
-        $connection->executeStatement('DELETE FROM neuron_eval_result WHERE eval_question_id IN (SELECT id FROM neuron_eval_question WHERE key LIKE :prefix)', $questions);
-        $connection->executeStatement('DELETE FROM neuron_eval_question WHERE key LIKE :prefix', $questions);
+        $connection->executeStatement('DELETE FROM neuron_eval_result WHERE eval_question_id IN (SELECT id FROM neuron_eval_question WHERE neuron_eval_question.key LIKE :prefix)', $questions);
+        $connection->executeStatement('DELETE FROM neuron_eval_question WHERE neuron_eval_question.key LIKE :prefix', $questions);
         static::ensureKernelShutdown();
     }
 
@@ -308,7 +309,8 @@ final class SuggestionPatchTest extends ApiTestCase
     {
         return array_values(self::connection()->fetchAssociative(
             'SELECT '.implode(', ', $columns).' FROM neuron_suggestion WHERE id = :id',
-            ['id' => (string) $suggestion->getId()],
+            ['id' => $suggestion->getId()],
+            ['id' => TestSql::UUID],
         ) ?: []);
     }
 
@@ -328,3 +330,5 @@ final class SuggestionPatchTest extends ApiTestCase
         return $connection;
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

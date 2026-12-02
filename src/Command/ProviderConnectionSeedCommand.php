@@ -8,6 +8,7 @@ namespace Dmstr\NeuronAiBundle\Command;
 
 use Dmstr\ApiConfiguration\Entity\ApiConfiguration;
 use Dmstr\ApiConfiguration\Security\ConfigSecrets;
+use Dmstr\NeuronAiBundle\Doctrine\ConnectionNames;
 use Dmstr\NeuronAiBundle\Provider\ProviderType;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -233,8 +234,8 @@ final class ProviderConnectionSeedCommand extends Command
         $name = $entry['name'];
         $config = self::buildConfig($entry['type'], $entry['config']);
 
-        $existing = $this->entityManager->getRepository(ApiConfiguration::class)
-            ->findBy(['type' => ProviderType::CHAT_TYPES, 'name' => $name]);
+        $existing = ConnectionNames::exactly($this->entityManager->getRepository(ApiConfiguration::class)
+            ->findBy(['type' => ProviderType::CHAT_TYPES, 'name' => $name]), $name);
 
         if (\count($existing) > 1) {
             $io->error(\sprintf('%d provider connections are named "%s"; resolve the duplicates first.', \count($existing), $name));

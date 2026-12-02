@@ -8,6 +8,7 @@ namespace Dmstr\NeuronAiBundle\Command;
 
 use Dmstr\ApiConfiguration\Entity\ApiConfiguration;
 use Dmstr\ApiConfiguration\Security\ConfigSecrets;
+use Dmstr\NeuronAiBundle\Doctrine\ConnectionNames;
 use Dmstr\NeuronAiBundle\Mcp\McpExtension;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -262,8 +263,8 @@ final class McpConnectionSeedCommand extends Command
             return Command::FAILURE;
         }
 
-        $existing = $this->entityManager->getRepository(ApiConfiguration::class)
-            ->findBy(['type' => McpExtension::NAME, 'name' => $name]);
+        $existing = ConnectionNames::exactly($this->entityManager->getRepository(ApiConfiguration::class)
+            ->findBy(['type' => McpExtension::NAME, 'name' => $name]), $name);
 
         if (\count($existing) > 1) {
             $io->error(\sprintf('%d mcp connections are named "%s"; resolve the duplicates first.', \count($existing), $name));

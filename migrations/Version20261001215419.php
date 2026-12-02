@@ -6,7 +6,9 @@ declare(strict_types=1);
 
 namespace Dmstr\NeuronAiBundle\Migrations;
 
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Schema\Schema;
+use Doctrine\DBAL\Types\Types;
 use Doctrine\Migrations\AbstractMigration;
 
 /**
@@ -26,16 +28,35 @@ final class Version20261001215419 extends AbstractMigration
 
     public function up(Schema $schema): void
     {
-        $this->addSql('ALTER TABLE neuron_conversation ADD anonymous BOOLEAN DEFAULT false NOT NULL, ADD token_hash VARCHAR(64) DEFAULT NULL, ADD address_hash VARCHAR(64) DEFAULT NULL, ADD turn_count INT DEFAULT 0 NOT NULL, ADD tokens_used INT DEFAULT 0 NOT NULL, ADD closed_at TIMESTAMP(0) WITH TIME ZONE DEFAULT NULL, ADD close_reason VARCHAR(20) DEFAULT NULL');
-        $this->addSql('CREATE UNIQUE INDEX uniq_neuron_conversation_token_hash ON neuron_conversation (token_hash)');
-        $this->addSql('CREATE INDEX idx_neuron_conversation_anonymous_closed_at ON neuron_conversation (anonymous, closed_at)');
-        $this->addSql("COMMENT ON COLUMN neuron_conversation.closed_at IS '(DC2Type:datetimetz_immutable)'");
+        $table = $schema->getTable('neuron_conversation');
+        $table->addColumn('anonymous', Types::BOOLEAN, ['default' => false]);
+        $table->addColumn('token_hash', Types::STRING, ['length' => 64, 'notnull' => false]);
+        $table->addColumn('address_hash', Types::STRING, ['length' => 64, 'notnull' => false]);
+        $table->addColumn('turn_count', Types::INTEGER, ['default' => 0]);
+        $table->addColumn('tokens_used', Types::INTEGER, ['default' => 0]);
+        $table->addColumn('closed_at', Types::DATETIMETZ_IMMUTABLE, ['notnull' => false]);
+        $table->addColumn('close_reason', Types::STRING, ['length' => 20, 'notnull' => false]);
+        $table->addUniqueIndex(['token_hash'], 'uniq_neuron_conversation_token_hash');
+        $table->addIndex(['anonymous', 'closed_at'], 'idx_neuron_conversation_anonymous_closed_at');
     }
 
     public function down(Schema $schema): void
     {
-        $this->addSql('DROP INDEX idx_neuron_conversation_anonymous_closed_at');
-        $this->addSql('DROP INDEX uniq_neuron_conversation_token_hash');
-        $this->addSql('ALTER TABLE neuron_conversation DROP anonymous, DROP token_hash, DROP address_hash, DROP turn_count, DROP tokens_used, DROP closed_at, DROP close_reason');
+        $table = $schema->getTable('neuron_conversation');
+        $table->dropIndex('idx_neuron_conversation_anonymous_closed_at');
+        $table->dropIndex('uniq_neuron_conversation_token_hash');
+        $table->dropColumn('anonymous');
+        $table->dropColumn('token_hash');
+        $table->dropColumn('address_hash');
+        $table->dropColumn('turn_count');
+        $table->dropColumn('tokens_used');
+        $table->dropColumn('closed_at');
+        $table->dropColumn('close_reason');
+    }
+
+    public function isTransactional(): bool
+    {
+        // DDL commits implicitly on MySQL.
+        return !$this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform;
     }
 }

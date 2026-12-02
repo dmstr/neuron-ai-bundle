@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace Dmstr\NeuronAiBundle\Tests\Integration\Migration;
 
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Doctrine\DBAL\Connection;
 use Doctrine\Migrations\DependencyFactory;
 use Doctrine\ORM\EntityManagerInterface;
@@ -24,6 +25,11 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
  * current_version_number (the audited mirror), the executed migration,
  * no pending migration and no ORM diff for the three tables. The test only
  * inspects that result; it creates nothing itself.
+ *
+ * PostgreSQL and MySQL alike, through the DBAL schema manager
+ * ({@see TestSql}). The keys per kind are partial unique indexes on
+ * PostgreSQL; MySQL has no partial index, so `Version20261201212304`
+ * builds them on STORED generated columns, which the test checks there.
  */
 #[Group('database')]
 final class AgentSchemaTest extends KernelTestCase
@@ -41,9 +47,7 @@ final class AgentSchemaTest extends KernelTestCase
 
     public function testAgentTablesExist(): void
     {
-        $tables = $this->connection->fetchFirstColumn(
-            "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'",
-        );
+        $tables = TestSql::tableNames($this->connection);
 
         self::assertContains('neuron_agent', $tables);
         self::assertContains('neuron_agent_version', $tables);
@@ -54,10 +58,14 @@ final class AgentSchemaTest extends KernelTestCase
         $indexes = $this->indexes('neuron_agent');
 
         self::assertArrayHasKey('uniq_neuron_agent_slug', $indexes);
-        self::assertStringContainsString('UNIQUE INDEX', $indexes['uniq_neuron_agent_slug']);
-        self::assertStringContainsString('(slug)', $indexes['uniq_neuron_agent_slug']);
+        self::assertTrue($indexes['uniq_neuron_agent_slug']->isUnique());
+        self::assertSame(['slug'], $indexes['uniq_neuron_agent_slug']->getColumns());
+        if (TestSql::isMySql($this->connection)) {
+            // Byte-wise as on PostgreSQL: slugs differing in case are distinct.
+            self::assertSame('utf8mb4_0900_bin', TestSql::table($this->connection, 'neuron_agent')->getColumn('slug')->getPlatformOptions()['collation'] ?? null);
+        }
         self::assertArrayHasKey('idx_neuron_agent_current_version', $indexes);
-        self::assertStringContainsString('(current_version_id)', $indexes['idx_neuron_agent_current_version']);
+        self::assertSame(['current_version_id'], $indexes['idx_neuron_agent_current_version']->getColumns());
     }
 
     public function testVersionNumberIsUniquePerAgent(): void
@@ -67,64 +75,77 @@ final class AgentSchemaTest extends KernelTestCase
         // Partial since the preview versions (Version20261013210000): the
         // number is unique among published versions, the candidate hash
         // among previews.
-        self::assertArrayHasKey('uniq_neuron_agent_version_agent_number', $indexes);
-        self::assertStringContainsString('UNIQUE INDEX', $indexes['uniq_neuron_agent_version_agent_number']);
-        self::assertStringContainsString('(agent_id, version_number)', $indexes['uniq_neuron_agent_version_agent_number']);
-        self::assertStringEndsWith("WHERE ((kind)::text = 'published'::text)", $indexes['uniq_neuron_agent_version_agent_number']);
-        self::assertArrayHasKey('uniq_neuron_agent_version_agent_hash', $indexes);
-        self::assertStringContainsString('UNIQUE INDEX', $indexes['uniq_neuron_agent_version_agent_hash']);
-        self::assertStringContainsString('(agent_id, candidate_hash)', $indexes['uniq_neuron_agent_version_agent_hash']);
-        self::assertStringEndsWith("WHERE ((kind)::text = 'preview'::text)", $indexes['uniq_neuron_agent_version_agent_hash']);
+        foreach (['uniq_neuron_agent_version_agent_number', 'uniq_neuron_agent_version_agent_hash'] as $name) {
+            self::assertArrayHasKey($name, $indexes);
+            self::assertTrue($indexes[$name]->isUnique(), $name);
+        }
+        if (TestSql::isMySql($this->connection)) {
+            // No partial index on MySQL: the keys are built on the generated
+            // columns of Version20261201212304, NULL outside their kind (a
+            // unique index allows any number of NULLs).
+            self::assertSame(['agent_id', 'published_version_number'], $indexes['uniq_neuron_agent_version_agent_number']->getColumns());
+            self::assertSame(['agent_id', 'preview_candidate_hash'], $indexes['uniq_neuron_agent_version_agent_hash']->getColumns());
+            $columns = TestSql::columns($this->connection, 'neuron_agent_version');
+            self::assertSame(['integer', 'YES', null, null], $columns['published_version_number'] ?? null);
+            self::assertSame(['string', 'YES', null, 64], $columns['preview_candidate_hash'] ?? null);
+            self::assertSame('utf8mb4_0900_bin', TestSql::table($this->connection, 'neuron_agent_version')->getColumn('preview_candidate_hash')->getPlatformOptions()['collation'] ?? null);
+            foreach ([
+                'published_version_number' => ['published', 'version_number'],
+                'preview_candidate_hash' => ['preview', 'candidate_hash'],
+            ] as $column => [$kind, $source]) {
+                $generated = TestSql::mySqlGeneratedColumn($this->connection, 'neuron_agent_version', $column);
+                self::assertNotNull($generated, $column);
+                self::assertStringContainsString('STORED GENERATED', $generated[1], $column);
+                self::assertStringContainsString($kind, $generated[0], $column);
+                self::assertStringContainsString($source, $generated[0], $column);
+            }
+        } else {
+            self::assertSame(['agent_id', 'version_number'], $indexes['uniq_neuron_agent_version_agent_number']->getColumns());
+            self::assertSame("((kind)::text = 'published'::text)", $indexes['uniq_neuron_agent_version_agent_number']->getOption('where'));
+            self::assertSame(['agent_id', 'candidate_hash'], $indexes['uniq_neuron_agent_version_agent_hash']->getColumns());
+            self::assertSame("((kind)::text = 'preview'::text)", $indexes['uniq_neuron_agent_version_agent_hash']->getOption('where'));
+        }
         self::assertArrayHasKey('idx_neuron_agent_version_agent', $indexes);
-        self::assertStringContainsString('(agent_id)', $indexes['idx_neuron_agent_version_agent']);
+        self::assertSame(['agent_id'], $indexes['idx_neuron_agent_version_agent']->getColumns());
     }
 
     public function testKindDefaultsToPublishedAndCandidateHashIsNullable(): void
     {
-        self::assertSame(["'published'::character varying", 'NO', 'character varying', '16'], array_values($this->connection->fetchNumeric(
-            "SELECT column_default, is_nullable, data_type, character_maximum_length::text FROM information_schema.columns
-             WHERE table_schema = 'public' AND table_name = 'neuron_agent_version' AND column_name = 'kind'",
-        ) ?: []));
-        self::assertSame(['YES', 'character varying', '64'], array_values($this->connection->fetchNumeric(
-            "SELECT is_nullable, data_type, character_maximum_length::text FROM information_schema.columns
-             WHERE table_schema = 'public' AND table_name = 'neuron_agent_version' AND column_name = 'candidate_hash'",
-        ) ?: []));
+        $columns = TestSql::columns($this->connection, 'neuron_agent_version');
+
+        self::assertSame(['string', 'NO', 'published', 16], $columns['kind'] ?? null);
+        self::assertSame(['string', 'YES', null, 64], $columns['candidate_hash'] ?? null);
     }
 
     public function testEnabledDefaultsToTrue(): void
     {
-        self::assertSame(['true', 'NO'], array_values($this->connection->fetchNumeric(
-            "SELECT column_default, is_nullable FROM information_schema.columns
-             WHERE table_schema = 'public' AND table_name = 'neuron_agent' AND column_name = 'enabled'",
-        ) ?: []));
+        self::assertSame(['boolean', 'NO', true, null], TestSql::columns($this->connection, 'neuron_agent')['enabled'] ?? null);
     }
 
     public function testCurrentVersionNumberIsNullableInteger(): void
     {
-        self::assertSame(['integer', 'YES'], array_values($this->connection->fetchNumeric(
-            "SELECT data_type, is_nullable FROM information_schema.columns
-             WHERE table_schema = 'public' AND table_name = 'neuron_agent' AND column_name = 'current_version_number'",
-        ) ?: []));
+        $column = TestSql::columns($this->connection, 'neuron_agent')['current_version_number'] ?? null;
+
+        self::assertSame(['integer', 'YES'], null === $column ? null : [$column[0], $column[1]]);
     }
 
     public function testVersionReferencesAgentWithoutCascade(): void
     {
-        // confdeltype 'a': NO ACTION.
-        self::assertSame(['neuron_agent', 'a'], $this->foreignKey('neuron_agent_version', 'agent_id'));
+        self::assertSame(['neuron_agent', 'NO ACTION'], TestSql::foreignKey($this->connection, 'neuron_agent_version', 'agent_id'));
     }
 
     public function testAgentReferencesItsCurrentVersionWithoutCascade(): void
     {
-        self::assertSame(['neuron_agent_version', 'a'], $this->foreignKey('neuron_agent', 'current_version_id'));
+        self::assertSame(['neuron_agent_version', 'NO ACTION'], TestSql::foreignKey($this->connection, 'neuron_agent', 'current_version_id'));
     }
 
     public function testConversationReferencesTheAgentVersion(): void
     {
-        self::assertSame(['neuron_agent_version', 'a'], $this->foreignKey('neuron_conversation', 'agent_version'));
+        self::assertSame(['neuron_agent_version', 'NO ACTION'], TestSql::foreignKey($this->connection, 'neuron_conversation', 'agent_version'));
 
         $indexes = $this->indexes('neuron_conversation');
         self::assertArrayHasKey('idx_604506e26d4fb169', $indexes);
-        self::assertStringContainsString('(agent_version)', $indexes['idx_604506e26d4fb169']);
+        self::assertSame(['agent_version'], $indexes['idx_604506e26d4fb169']->getColumns());
     }
 
     public function testOrmSchemaToolReportsNoDiffForAgentTables(): void
@@ -151,28 +172,12 @@ final class AgentSchemaTest extends KernelTestCase
     }
 
     /**
-     * @return array<string, string> index name (as PostgreSQL stores it, i.e. lower case) => definition
+     * @return array<string, \Doctrine\DBAL\Schema\Index> by lower-case index name
      */
     private function indexes(string $table): array
     {
-        return $this->connection->fetchAllKeyValue(
-            "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = ?",
-            [$table],
-        );
-    }
-
-    /**
-     * Referenced table and ON DELETE action of the single-column foreign key.
-     *
-     * @return list<string>
-     */
-    private function foreignKey(string $table, string $column): array
-    {
-        return array_values($this->connection->fetchNumeric(
-            "SELECT confrelid::regclass::text, confdeltype::text FROM pg_constraint
-             WHERE conrelid = ?::regclass AND contype = 'f'
-               AND conkey = ARRAY[(SELECT attnum FROM pg_attribute WHERE attrelid = ?::regclass AND attname = ?)]",
-            [$table, $table, $column],
-        ) ?: []);
+        return TestSql::indexes($this->connection, $table);
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

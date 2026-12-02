@@ -48,6 +48,11 @@ use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
  *    holders of `neuronai:conversation:read_eval`), so the restriction here is the
  *    owner or one of those origins for those holders.
  *
+ * A conversation list restricted to the owner whose `ownerSubject` filter
+ * names only other owners matches nothing (`1 = 0`), decided in PHP by
+ * exact comparison instead of by two equalities on the column (see
+ * {@see self::filtersOnAnotherOwner()}).
+ *
  * The `origin` filter of messages is applied here through the joined
  * conversation, because `Message` has no `origin` search filter; for
  * conversations the search filter applies it, and the READ_EVAL branch adds
@@ -107,6 +112,9 @@ final class OwnedConversationExtension implements QueryCollectionExtensionInterf
 
         $owner = $queryNameGenerator->generateParameterName('ownerSubject');
         if (!$readsEval) {
+            if (Conversation::class === $resourceClass && self::filtersOnAnotherOwner($filters['ownerSubject'] ?? null, $identifier)) {
+                $queryBuilder->andWhere('1 = 0');
+            }
             $queryBuilder
                 ->andWhere(\sprintf('%s.ownerSubject = :%s', $conversationAlias, $owner))
                 ->setParameter($owner, $identifier);
@@ -126,6 +134,36 @@ final class OwnedConversationExtension implements QueryCollectionExtensionInterf
                 ->andWhere(\sprintf('%s.origin = :%s', $conversationAlias, $origin))
                 ->setParameter($origin, $originFilter);
         }
+    }
+
+    /**
+     * Whether the `ownerSubject` search filter of the request restricts the
+     * list to owners none of which is $identifier, compared byte by byte.
+     * The values are taken as the stock `SearchFilter` normalizes them
+     * (strings and integers under list keys); a filter it ignores is none.
+     *
+     * The owner restriction and such a filter contradict each other, so the
+     * list is empty. It is decided here and not left to the database: on
+     * MySQL 8 `owner_subject = 'alice' AND owner_subject = 'Alice'` is
+     * folded into one equality by comparing the two constants in the
+     * collation of the connection, where they are equal, not in the binary
+     * collation of the column, and the query returns the rows of the first
+     * one.
+     */
+    private static function filtersOnAnotherOwner(mixed $ownerFilter, string $identifier): bool
+    {
+        if (null === $ownerFilter) {
+            return false;
+        }
+
+        $values = [];
+        foreach ((array) $ownerFilter as $key => $value) {
+            if (\is_int($key) && (\is_string($value) || \is_int($value))) {
+                $values[] = (string) $value;
+            }
+        }
+
+        return [] !== $values && !\in_array($identifier, $values, true);
     }
 
     /**
@@ -165,3 +203,4 @@ final class OwnedConversationExtension implements QueryCollectionExtensionInterf
         return $operation instanceof HttpOperation && \array_key_exists(self::SUB_RESOURCE_VARIABLE, $operation->getUriVariables() ?? []);
     }
 }
+// - revised 2026-12-01 (ownerSubject filter on another owner decided in PHP, MySQL 8)

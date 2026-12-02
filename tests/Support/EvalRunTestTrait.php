@@ -8,6 +8,7 @@ namespace Dmstr\NeuronAiBundle\Tests\Support;
 
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestHeaderAuthenticator;
+use Dmstr\NeuronAiBundle\Tests\Kernel\TestKernel;
 use Dmstr\NeuronAiBundle\Conversation\ContextChunk;
 use Dmstr\NeuronAiBundle\Conversation\ContextRetriever;
 use Dmstr\NeuronAiBundle\Embeddings\EmbeddingModelRegistry;
@@ -203,7 +204,8 @@ trait EvalRunTestTrait
      */
     private function assertNoForeignActiveQuestions(): void
     {
-        if (0 !== (int) $this->dbal()->fetchOne("SELECT COUNT(*) FROM neuron_eval_question WHERE status = 'active' AND key NOT LIKE :prefix", ['prefix' => self::PREFIX.'%'])) {
+        $connection = $this->dbal();
+        if (0 !== (int) $connection->fetchOne("SELECT COUNT(*) FROM neuron_eval_question WHERE status = 'active' AND ".$connection->quoteIdentifier('key').' NOT LIKE :prefix', ['prefix' => self::PREFIX.'%'])) {
             self::markTestIncomplete('Active questions of another test are left in the database.');
         }
     }
@@ -333,8 +335,32 @@ trait EvalRunTestTrait
         return $dot / sqrt($normA * $normB);
     }
 
+    /**
+     * A trigger {@see self::FAIL_TRIGGER} that makes every update of a run
+     * to status `completed` fail with "simulated database error"
+     * (PostgreSQL: a trigger function raising an exception; MySQL: SIGNAL
+     * SQLSTATE 45000). On MySQL, CREATE TRIGGER commits implicitly.
+     */
+    private static function createFailTrigger(Connection $connection): void
+    {
+        if (TestSql::isMySql($connection)) {
+            $connection->executeStatement('CREATE TRIGGER '.self::FAIL_TRIGGER." BEFORE UPDATE ON neuron_eval_run FOR EACH ROW BEGIN IF NEW.status = 'completed' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'simulated database error'; END IF; END");
+
+            return;
+        }
+
+        $connection->executeStatement('CREATE OR REPLACE FUNCTION '.self::FAIL_TRIGGER."() RETURNS trigger AS \$\$ BEGIN IF NEW.status = 'completed' THEN RAISE EXCEPTION 'simulated database error'; END IF; RETURN NEW; END \$\$ LANGUAGE plpgsql");
+        $connection->executeStatement('CREATE TRIGGER '.self::FAIL_TRIGGER.' BEFORE UPDATE ON neuron_eval_run FOR EACH ROW EXECUTE FUNCTION '.self::FAIL_TRIGGER.'()');
+    }
+
     private static function dropFailTrigger(Connection $connection): void
     {
+        if (TestSql::isMySql($connection)) {
+            $connection->executeStatement('DROP TRIGGER IF EXISTS '.self::FAIL_TRIGGER);
+
+            return;
+        }
+
         $connection->executeStatement('DROP TRIGGER IF EXISTS '.self::FAIL_TRIGGER.' ON neuron_eval_run');
         $connection->executeStatement('DROP FUNCTION IF EXISTS '.self::FAIL_TRIGGER.'()');
     }
@@ -423,14 +449,15 @@ trait EvalRunTestTrait
      */
     private function runRow(string $id): array
     {
-        $row = $this->dbal()->fetchAssociative('SELECT * FROM neuron_eval_run WHERE id = :id', ['id' => $id]);
+        $row = $this->dbal()->fetchAssociative('SELECT * FROM neuron_eval_run WHERE id = :id', ['id' => $id], ['id' => TestSql::UUID]);
         self::assertIsArray($row, 'Run '.$id.' is missing.');
 
-        return $row;
+        return TestSql::uuidColumns($row, 'id', 'agent_version_id');
     }
 
     /**
-     * Results of the run with their question key, in question order.
+     * Results of the run with their question key, in question order; the
+     * UUID columns as RFC 4122 text.
      *
      * @return list<array<string, mixed>>
      */
@@ -440,9 +467,10 @@ trait EvalRunTestTrait
         $rows = $this->dbal()->fetchAllAssociative(
             'SELECT r.*, q.key FROM neuron_eval_result r JOIN neuron_eval_question q ON q.id = r.eval_question_id WHERE r.eval_run_id = :run ORDER BY q.key',
             ['run' => $runId],
+            ['run' => TestSql::UUID],
         );
 
-        return $rows;
+        return array_map(static fn (array $row): array => TestSql::uuidColumns($row, 'id', 'eval_run_id', 'eval_question_id', 'conversation_id', 'evaluation_id'), $rows);
     }
 
     /**
@@ -545,7 +573,8 @@ trait EvalRunTestTrait
     /**
      * The failure trigger, runs of the test agents (results cascade), their
      * evaluation conversations with audit entries, the test questions, the
-     * batch jobs, the chunks of the test collections, then the agents and
+     * batch jobs, the chunks of the test collections (with the knowledge
+     * base), then the agents and
      * collections ({@see AgentFixtures::cleanUp()}).
      */
     private static function cleanUp(): void
@@ -557,30 +586,39 @@ trait EvalRunTestTrait
         $agents = ['agents' => self::AGENT_SLUG.'%'];
         $runs = 'SELECT r.id FROM neuron_eval_run r JOIN neuron_agent_version v ON v.id = r.agent_version_id JOIN neuron_agent a ON a.id = v.agent_id WHERE a.slug LIKE :agents';
 
-        $conversations = $connection->fetchFirstColumn(
+        $conversations = TestSql::uuids($connection->fetchFirstColumn(
             'SELECT conversation_id FROM neuron_eval_result WHERE conversation_id IS NOT NULL AND eval_run_id IN ('.$runs.')',
             $agents,
-        );
+        ));
         // Evaluation conversations whose result was never written.
-        $conversations = array_merge($conversations, $connection->fetchFirstColumn(
+        $conversations = array_merge($conversations, TestSql::uuids($connection->fetchFirstColumn(
             "SELECT c.id FROM neuron_conversation c JOIN neuron_agent_version v ON v.id = c.agent_version JOIN neuron_agent a ON a.id = v.agent_id WHERE c.origin = 'eval' AND a.slug LIKE :agents",
             $agents,
-        ));
+        )));
 
-        $connection->executeStatement('DELETE FROM neuron_eval_run WHERE id IN ('.$runs.')', $agents);
-        foreach (array_unique(array_map('strval', $conversations)) as $id) {
-            $connection->executeStatement('DELETE FROM dmstr_log_entries WHERE object_class = :class AND object_id = :id', ['class' => Conversation::class, 'id' => $id]);
-            $connection->executeStatement('DELETE FROM neuron_conversation WHERE id = :id', ['id' => $id]);
+        // The ids first: MySQL refuses a DELETE whose subquery reads the
+        // same table.
+        foreach (TestSql::uuids($connection->fetchFirstColumn($runs, $agents)) as $id) {
+            $connection->delete('neuron_eval_run', ['id' => $id], ['id' => TestSql::UUID]);
         }
-        $connection->executeStatement('DELETE FROM neuron_eval_question WHERE key LIKE :prefix', ['prefix' => self::PREFIX.'%']);
+        foreach (array_unique($conversations) as $id) {
+            $connection->executeStatement('DELETE FROM dmstr_log_entries WHERE object_class = :class AND object_id = :id', ['class' => Conversation::class, 'id' => $id]);
+            $connection->delete('neuron_conversation', ['id' => $id], ['id' => TestSql::UUID]);
+        }
+        $connection->executeStatement('DELETE FROM neuron_eval_question WHERE '.$connection->quoteIdentifier('key').' LIKE :prefix', ['prefix' => self::PREFIX.'%']);
         $connection->executeStatement('DELETE FROM dmstr_job WHERE type = :type', ['type' => EvalRun::JOB_TYPE_START]);
-        $connection->executeStatement(
-            "DELETE FROM embedding WHERE metadata->>'collection_id' IN (SELECT id::text FROM neuron_collection WHERE name LIKE :collections)",
-            ['collections' => AgentFixtures::PREFIX.self::COLLECTION_NAME.'%'],
-        );
+        // The store table exists only with the knowledge base.
+        if (TestKernel::knowledgeBaseInstalled()) {
+            $connection->executeStatement(
+                "DELETE FROM embedding WHERE metadata->>'collection_id' IN (SELECT id::text FROM neuron_collection WHERE name LIKE :collections)",
+                ['collections' => AgentFixtures::PREFIX.self::COLLECTION_NAME.'%'],
+            );
+        }
         static::ensureKernelShutdown();
 
         AgentFixtures::cleanUp();
     }
 }
 
+// - revised 2026-12-01 (store cleanup only with the knowledge base)
+// - revised 2026-12-01 (MySQL 8)

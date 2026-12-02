@@ -43,13 +43,13 @@ final class EvalQuestionResourceTest extends ApiTestCase
     {
         TestDatabase::migrate(static::bootKernel());
         parent::setUp();
-        self::connection()->executeStatement('DELETE FROM neuron_eval_question WHERE key LIKE :prefix', ['prefix' => self::PREFIX.'%']);
+        self::connection()->executeStatement('DELETE FROM neuron_eval_question WHERE neuron_eval_question.key LIKE :prefix', ['prefix' => self::PREFIX.'%']);
     }
 
     protected function tearDown(): void
     {
         static::bootKernel();
-        self::connection()->executeStatement('DELETE FROM neuron_eval_question WHERE key LIKE :prefix', ['prefix' => self::PREFIX.'%']);
+        self::connection()->executeStatement('DELETE FROM neuron_eval_question WHERE neuron_eval_question.key LIKE :prefix', ['prefix' => self::PREFIX.'%']);
         static::ensureKernelShutdown();
         parent::tearDown();
     }
@@ -330,7 +330,7 @@ final class EvalQuestionResourceTest extends ApiTestCase
      */
     private static function stored(string $suffix): array
     {
-        $row = self::connection()->fetchAssociative('SELECT markers, negative FROM neuron_eval_question WHERE key = :key', ['key' => self::PREFIX.$suffix]);
+        $row = self::connection()->fetchAssociative('SELECT markers, negative FROM neuron_eval_question WHERE neuron_eval_question.key = :key', ['key' => self::PREFIX.$suffix]);
         self::assertIsArray($row, 'question '.$suffix.' not found');
 
         return [
@@ -341,7 +341,7 @@ final class EvalQuestionResourceTest extends ApiTestCase
 
     private static function rows(): int
     {
-        return (int) self::connection()->fetchOne('SELECT COUNT(*) FROM neuron_eval_question WHERE key LIKE :prefix', ['prefix' => self::PREFIX.'%']);
+        return (int) self::connection()->fetchOne('SELECT COUNT(*) FROM neuron_eval_question WHERE neuron_eval_question.key LIKE :prefix', ['prefix' => self::PREFIX.'%']);
     }
 
     private static function entityManager(): EntityManagerInterface
@@ -360,3 +360,5 @@ final class EvalQuestionResourceTest extends ApiTestCase
         return $connection;
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

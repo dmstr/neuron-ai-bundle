@@ -12,6 +12,7 @@ use NeuronAI\RAG\Schema\DocumentSchemaException;
 use NeuronAI\RAG\VectorStore\Filter\Filter;
 use NeuronAI\RAG\VectorStore\SearchRequest;
 use NeuronAI\RAG\VectorStore\VectorStoreInterface;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -23,6 +24,7 @@ use PHPUnit\Framework\TestCase;
  * hydration) and its database tests are in that package. The in-memory
  * SQLite connection is never used.
  */
+#[Group('knowledge-base')]
 final class PgVectorStoreFilterTest extends TestCase
 {
     private const MODEL = 'nomic-embed-text';

@@ -6,6 +6,8 @@ declare(strict_types=1);
 
 namespace Dmstr\NeuronAiBundle\Migrations;
 
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
@@ -57,6 +59,15 @@ final class Version20261014120000 extends AbstractMigration
 
     public function up(Schema $schema): void
     {
+        $platform = $this->connection->getDatabasePlatform();
+        $this->abortIf(!$platform instanceof PostgreSQLPlatform && !$platform instanceof AbstractMySQLPlatform, 'Unsupported database platform '.$platform::class.'.');
+
+        if ($platform instanceof AbstractMySQLPlatform) {
+            // Nothing on MySQL: payloads in the neuron-ai 3.x shape were
+            // written while the bundle ran on PostgreSQL only.
+            return;
+        }
+
         $toolEntries = \sprintf(
             "(SELECT COALESCE(jsonb_agg((t.value - 'parameters') || %s ORDER BY t.ord), '[]'::jsonb) FROM jsonb_array_elements(e.value) WITH ORDINALITY AS t(value, ord))",
             self::TOOL_ENTRY_KEYS,
@@ -84,6 +95,15 @@ final class Version20261014120000 extends AbstractMigration
 
     public function down(Schema $schema): void
     {
+        $platform = $this->connection->getDatabasePlatform();
+        $this->abortIf(!$platform instanceof PostgreSQLPlatform && !$platform instanceof AbstractMySQLPlatform, 'Unsupported database platform '.$platform::class.'.');
+
+        if ($platform instanceof AbstractMySQLPlatform) {
+            // Nothing on MySQL: up() converted nothing there; payloads
+            // written since stay in the neuron-ai 4.x shape.
+            return;
+        }
+
         $toolEntry = "((%1\$s - 'deferred' - 'approval' - 'approvalReason' - 'rejectReason' - 'result') || jsonb_build_object('parameters', '[]'::jsonb)"
             ." || CASE WHEN %1\$s -> 'result' IS NULL THEN '{}'::jsonb"
             ." WHEN jsonb_typeof(%1\$s -> 'result') IN ('array', 'object') THEN jsonb_build_object('result', to_jsonb((%1\$s -> 'result')::text))"
@@ -107,5 +127,11 @@ final class Version20261014120000 extends AbstractMigration
             ." WHERE provider_payload::jsonb ->> 'part' = 'tool_call' AND jsonb_typeof(provider_payload::jsonb -> 'tool') = 'object' AND provider_payload::jsonb -> 'tool' -> 'deferred' IS NOT NULL",
             \sprintf($toolEntry, "(provider_payload::jsonb -> 'tool')"),
         ));
+    }
+
+    public function isTransactional(): bool
+    {
+        // DDL commits implicitly on MySQL.
+        return !$this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform;
     }
 }

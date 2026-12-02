@@ -722,7 +722,7 @@ final class TurnRunner
     {
         $parts = [
             trim((string) $request->instructions),
-            ContextRetriever::instructionsFor($request->context, $request->contextInstruction),
+            ContextInstructions::instructionsFor($request->context, $request->contextInstruction),
             null !== $request->responseSchema ? $this->validator->instructionsFor($request->responseSchema) : '',
         ];
 

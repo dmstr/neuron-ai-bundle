@@ -16,6 +16,7 @@ use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Support\AgentFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\ConversationConnections;
 use Dmstr\NeuronAiBundle\Tests\Support\Port\InMemoryAgentLimitDefaults;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use Symfony\Contracts\HttpClient\ResponseInterface;
@@ -263,6 +264,7 @@ final class ConversationAgentCreationTest extends ApiTestCase
         self::assertArrayNotHasKey('agent', $member);
     }
 
+    #[Group('knowledge-base')]
     public function testVersionValuesAreCopiedIntoTheColumns(): void
     {
         $collection = AgentFixtures::collection('copy');
@@ -456,6 +458,7 @@ final class ConversationAgentCreationTest extends ApiTestCase
         self::assertSame(0, AccessTest::conversationCount());
     }
 
+    #[Group('knowledge-base')]
     public function testStaleCollectionOfTheVersionIsRejectedWithItsPath(): void
     {
         $collection = AgentFixtures::collection('stale');
@@ -503,7 +506,7 @@ final class ConversationAgentCreationTest extends ApiTestCase
         self::assertSame('complete', $records[\count($records) - 1]['status'], json_encode($records[\count($records) - 1], \JSON_THROW_ON_ERROR));
         self::assertSame('Willkommen, ACME.', $records[\count($records) - 1]['content']);
 
-        $events = (int) AgentFixtures::dbal()->fetchOne('SELECT COUNT(*) FROM neuron_stream_event WHERE conversation_id = :id', ['id' => $response->toArray()['id']]);
+        $events = (int) AgentFixtures::dbal()->fetchOne('SELECT COUNT(*) FROM neuron_stream_event WHERE conversation_id = :id', ['id' => $response->toArray()['id']], ['id' => TestSql::UUID]);
         self::assertGreaterThan(0, $events, 'the start turn is a streamed turn, its events are stored');
     }
 
@@ -650,3 +653,4 @@ final class ConversationAgentCreationTest extends ApiTestCase
         AgentFixtures::cleanUp();
     }
 }
+// - revised 2026-12-01 (MySQL 8)

@@ -18,7 +18,13 @@
             <directory>tests/Unit</directory>
         </testsuite>
         <!-- Boots tests/Kernel/TestKernel; tests in the group "database"
-             need the PostgreSQL server with pgvector from DATABASE_URL -->
+             need the database server from DATABASE_URL: PostgreSQL (with
+             pgvector when dmstr/neuron-pgvector-store is installed) or
+             MySQL >= 8.0.19. Tests in the group "knowledge-base" need
+             dmstr/neuron-pgvector-store and PostgreSQL; a run without the
+             package excludes that group. Tests in the group "postgresql"
+             check what happens on PostgreSQL only (data rewrites of the
+             migrations); a run on MySQL excludes that group as well -->
         <testsuite name="integration">
             <directory>tests/Integration</directory>
         </testsuite>
@@ -35,9 +41,10 @@
         <!-- Fake provider: no echo fallback, no chunk pacing -->
         <env name="FAKE_PROVIDER_ECHO" value="0" force="true"/>
         <env name="FAKE_PROVIDER_CHUNK_DELAY_MS" value="0" force="true"/>
-        <!-- Default for a local PostgreSQL with pgvector; an existing
-             environment variable (as set by the GitHub Action) takes
-             precedence -->
+        <!-- Default for a local PostgreSQL (with pgvector for the
+             knowledge base); an existing environment variable (as set by
+             the GitHub Action) takes precedence. MySQL, e.g.:
+             mysql://root:app@127.0.0.1:3306/neuron_ai_test?serverVersion=8.4.11&amp;charset=utf8mb4 -->
         <env name="DATABASE_URL" value="postgresql://app:app@127.0.0.1:5432/neuron_ai_test?serverVersion=16&amp;charset=utf8"/>
     </php>
     <!-- Notices and warnings count only when PHP raises them in src/, as in
@@ -50,3 +57,5 @@
         </include>
     </source>
 </phpunit>
+<!-- - revised 2026-12-01 (group knowledge-base) -->
+<!-- - revised 2026-12-01 (MySQL 8 and the group postgresql) -->

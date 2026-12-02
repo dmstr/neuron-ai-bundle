@@ -10,6 +10,7 @@ use ApiPlatform\Metadata\Exception\ExceptionInterface as ApiPlatformException;
 use ApiPlatform\Metadata\IriConverterInterface;
 use Dmstr\ApiConfiguration\Entity\ApiConfiguration;
 use Dmstr\ApiPlatformUtils\Service\UuidResolver;
+use Dmstr\NeuronAiBundle\Doctrine\ConnectionNames;
 use Dmstr\NeuronAiBundle\Provider\ProviderType;
 use Doctrine\ORM\EntityManagerInterface;
 
@@ -137,8 +138,10 @@ final class ProviderConnectionResolver
 
     private function findByName(string $name, string $kind): ?ApiConfiguration
     {
-        $matches = $this->entityManager->getRepository(ApiConfiguration::class)
-            ->findBy(['type' => ProviderType::CHAT_TYPES, 'name' => $name], null, 2);
+        // Without a limit: on MySQL the query also returns names that
+        // differ in case, accents or trailing spaces, which are dropped here.
+        $matches = ConnectionNames::exactly($this->entityManager->getRepository(ApiConfiguration::class)
+            ->findBy(['type' => ProviderType::CHAT_TYPES, 'name' => $name]), $name);
 
         if (\count($matches) > 1) {
             throw new ProviderConnectionReferenceException(\sprintf('%s connection name "%s" is ambiguous.', ucfirst($kind), $name), ProviderConnectionReferenceException::AMBIGUOUS, $name);

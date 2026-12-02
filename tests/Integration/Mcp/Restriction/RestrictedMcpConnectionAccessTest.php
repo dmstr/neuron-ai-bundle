@@ -22,6 +22,7 @@ use Dmstr\NeuronAiBundle\Tests\Kernel\TestHeaderAuthenticator;
 use Dmstr\NeuronAiBundle\Tests\Support\AgentFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\AnonymousFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\ConversationConnections;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use NeuronAI\Testing\RequestRecord;
 use NeuronAI\Tools\ProviderToolInterface;
 use NeuronAI\Tools\ToolInterface;
@@ -77,7 +78,7 @@ final class RestrictedMcpConnectionAccessTest extends ApiTestCase
     {
         $dbal = AgentFixtures::dbal();
         foreach ($this->anonymousConversations as $id) {
-            $dbal->executeStatement('DELETE FROM neuron_conversation WHERE id = :id', ['id' => $id]);
+            $dbal->executeStatement('DELETE FROM neuron_conversation WHERE id = :id', ['id' => $id], ['id' => TestSql::UUID]);
             $dbal->executeStatement('DELETE FROM dmstr_log_entries WHERE object_class = :class AND object_id = :id', ['class' => Conversation::class, 'id' => $id]);
         }
         AccessTest::cleanUp();
@@ -175,10 +176,12 @@ final class RestrictedMcpConnectionAccessTest extends ApiTestCase
         [$conversation, $token] = $this->anonymousConversation(static fn (Conversation $c): Conversation => $c->setAgentVersion($version));
         $configuration = $version->getConfiguration();
         $configuration['mcpTools'] = [['connection' => $flowable->getId()->toRfc4122(), 'name' => 'flowable_task_list', 'terminal' => false]];
-        AgentFixtures::dbal()->executeStatement('UPDATE neuron_agent_version SET configuration = CAST(:configuration AS json) WHERE id = :id', [
-            'configuration' => json_encode($configuration, \JSON_THROW_ON_ERROR),
-            'id' => $version->getId()->toRfc4122(),
-        ]);
+        AgentFixtures::dbal()->update(
+            'neuron_agent_version',
+            ['configuration' => json_encode($configuration, \JSON_THROW_ON_ERROR)],
+            ['id' => $version->getId()],
+            ['id' => TestSql::UUID],
+        );
         AgentFixtures::entityManager()->clear();
         $this->providerFactory()->queueAnswer('Ohne Werkzeuge.');
 
@@ -325,3 +328,5 @@ final class RestrictedMcpConnectionAccessTest extends ApiTestCase
         return $fake;
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

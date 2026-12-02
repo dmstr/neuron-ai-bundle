@@ -9,7 +9,7 @@ namespace Dmstr\NeuronAiBundle\Anonymous;
 /**
  * Outcome of one run of {@see AnonymousConversationPurger}: conversations
  * closed after their retention, conversations deleted after their deletion
- * delay, and due conversations skipped because a turn held their advisory
+ * delay, and due conversations skipped because a turn held their turn
  * lock (they are picked up by a later run). `ran` is false when the run did
  * nothing because the application supplies no access policy.
  */

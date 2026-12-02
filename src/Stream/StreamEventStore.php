@@ -6,9 +6,11 @@ declare(strict_types=1);
 
 namespace Dmstr\NeuronAiBundle\Stream;
 
+use Dmstr\NeuronAiBundle\Doctrine\SqlPlatform;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\Types\Types;
+use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Uid\Uuid;
 
 /**
@@ -21,7 +23,8 @@ use Symfony\Component\Uid\Uuid;
  * records; the caller logs it and goes on (events only serve resumption).
  *
  * The mapping {@see \Dmstr\NeuronAiBundle\Entity\StreamEventRecord} exists
- * for the schema only.
+ * for the schema only. The id of a new row comes from `RETURNING` on
+ * PostgreSQL and from `LAST_INSERT_ID()` of the same connection on MySQL.
  */
 final class StreamEventStore
 {
@@ -39,19 +42,24 @@ final class StreamEventStore
      */
     public function append(Uuid $conversationId, Uuid $messageId, string $type, array $payload): int
     {
-        $id = $this->connection->fetchOne(
-            'INSERT INTO '.self::TABLE.' (conversation_id, message_id, type, payload, created_at) VALUES (:conversation, :message, :type, :payload, :created) RETURNING id',
-            [
-                'conversation' => $conversationId->toRfc4122(),
-                'message' => $messageId->toRfc4122(),
-                'type' => $type,
-                'payload' => json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
-                'created' => new \DateTimeImmutable(),
-            ],
-            ['created' => Types::DATETIMETZ_IMMUTABLE],
-        );
+        $sql = 'INSERT INTO '.self::TABLE.' (conversation_id, message_id, type, payload, created_at) VALUES (:conversation, :message, :type, :payload, :created)';
+        $parameters = [
+            'conversation' => $conversationId->toRfc4122(),
+            'message' => $messageId->toRfc4122(),
+            'type' => $type,
+            'payload' => json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            'created' => SqlPlatform::utcNow(),
+        ];
+        $types = ['conversation' => UuidType::NAME, 'message' => UuidType::NAME, 'created' => Types::DATETIMETZ_IMMUTABLE];
 
-        if (false === $id) {
+        if (SqlPlatform::isMySql($this->connection)) {
+            $this->connection->executeStatement($sql, $parameters, $types);
+            $id = $this->connection->lastInsertId();
+        } else {
+            $id = $this->connection->fetchOne($sql.' RETURNING id', $parameters, $types);
+        }
+
+        if (false === $id || 0 === $id || '0' === $id) {
             throw new \RuntimeException('The stream event was not stored.');
         }
 
@@ -71,7 +79,7 @@ final class StreamEventStore
         $rows = $this->connection->fetchAllAssociative(
             'SELECT id, type, payload FROM '.self::TABLE.' WHERE conversation_id = :conversation AND id > :after ORDER BY id ASC',
             ['conversation' => $conversationId->toRfc4122(), 'after' => $afterId],
-            ['after' => ParameterType::INTEGER],
+            ['conversation' => UuidType::NAME, 'after' => ParameterType::INTEGER],
         );
 
         $events = [];
@@ -92,6 +100,7 @@ final class StreamEventStore
         return false !== $this->connection->fetchOne(
             'SELECT 1 FROM '.self::TABLE.' WHERE conversation_id = :conversation LIMIT 1',
             ['conversation' => $conversationId->toRfc4122()],
+            ['conversation' => UuidType::NAME],
         );
     }
 
@@ -103,6 +112,7 @@ final class StreamEventStore
         return false !== $this->connection->fetchOne(
             'SELECT 1 FROM '.self::TABLE.' WHERE conversation_id = :conversation AND type IN (:done, :error) LIMIT 1',
             ['conversation' => $conversationId->toRfc4122(), 'done' => StreamEvent::DONE, 'error' => StreamEvent::ERROR],
+            ['conversation' => UuidType::NAME],
         );
     }
 
@@ -111,6 +121,7 @@ final class StreamEventStore
         $this->connection->executeStatement(
             'DELETE FROM '.self::TABLE.' WHERE conversation_id = :conversation',
             ['conversation' => $conversationId->toRfc4122()],
+            ['conversation' => UuidType::NAME],
         );
     }
 }

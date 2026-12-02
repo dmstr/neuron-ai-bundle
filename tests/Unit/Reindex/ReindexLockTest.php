@@ -20,6 +20,7 @@ use Dmstr\NeuronAiBundle\Testing\FakeProviderFactory;
 use Dmstr\SymfonyJobQueue\Entity\Job;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Messenger\Exception\UnrecoverableMessageHandlingException;
@@ -37,6 +38,7 @@ use Symfony\Component\Messenger\Exception\UnrecoverableMessageHandlingException;
  * start); a lock during the run is set on the entity, which the
  * checkpoint's and the swap's refresh re-read in production.
  */
+#[Group('knowledge-base')]
 final class ReindexLockTest extends TestCase
 {
     use CollectionLockGuardStubs;

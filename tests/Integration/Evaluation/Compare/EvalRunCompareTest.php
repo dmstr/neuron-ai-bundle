@@ -33,6 +33,7 @@ use Dmstr\NeuronAiBundle\Tests\Kernel\TestHeaderAuthenticator;
 use Dmstr\NeuronAiBundle\Tests\Support\AgentFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\ConversationConnections;
 use Dmstr\NeuronAiBundle\Tests\Support\Port\InMemoryEvaluationSettings;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -646,10 +647,10 @@ final class EvalRunCompareTest extends ApiTestCase
     private function deleteConversationOf(EvalResult $result): void
     {
         $id = (string) $result->getConversation()?->getId();
-        $this->dbal()->executeStatement('DELETE FROM neuron_conversation WHERE id = :id', ['id' => $id]);
+        $this->dbal()->delete('neuron_conversation', ['id' => $id], ['id' => TestSql::UUID]);
         $this->dbal()->executeStatement('DELETE FROM dmstr_log_entries WHERE object_class = :class AND object_id = :id', ['class' => Conversation::class, 'id' => $id]);
         $this->entityManager()->clear();
-        self::assertNull($this->dbal()->fetchOne('SELECT conversation_id FROM neuron_eval_result WHERE id = :id', ['id' => (string) $result->getId()]));
+        self::assertNull($this->dbal()->fetchOne('SELECT conversation_id FROM neuron_eval_result WHERE id = :id', ['id' => $result->getId()], ['id' => TestSql::UUID]));
     }
 
     /**
@@ -701,18 +702,20 @@ final class EvalRunCompareTest extends ApiTestCase
         $prefix = ['prefix' => self::PREFIX.'%'];
 
         $connection->executeStatement('DELETE FROM neuron_eval_run WHERE agent_version_id IN (SELECT v.id FROM neuron_agent_version v JOIN neuron_agent a ON a.id = v.agent_id WHERE a.slug LIKE :agents)', $agents);
-        $connection->executeStatement('DELETE FROM neuron_eval_result WHERE eval_question_id IN (SELECT id FROM neuron_eval_question WHERE key LIKE :prefix)', $prefix);
-        $connection->executeStatement('DELETE FROM neuron_eval_question WHERE key LIKE :prefix', $prefix);
-        $conversations = array_merge(
+        $connection->executeStatement('DELETE FROM neuron_eval_result WHERE eval_question_id IN (SELECT id FROM neuron_eval_question WHERE neuron_eval_question.key LIKE :prefix)', $prefix);
+        $connection->executeStatement('DELETE FROM neuron_eval_question WHERE neuron_eval_question.key LIKE :prefix', $prefix);
+        $conversations = TestSql::uuids(array_merge(
             $connection->fetchFirstColumn('SELECT id FROM neuron_conversation WHERE owner_subject LIKE :prefix', $prefix),
             $connection->fetchFirstColumn('SELECT id FROM neuron_conversation WHERE token_hash = :hash', ['hash' => CapabilityToken::hash(self::TOKEN)]),
-        );
+        ));
         foreach ($conversations as $id) {
-            $connection->executeStatement('DELETE FROM dmstr_log_entries WHERE object_class = :class AND object_id = :id', ['class' => Conversation::class, 'id' => (string) $id]);
-            $connection->executeStatement('DELETE FROM neuron_conversation WHERE id = :id', ['id' => (string) $id]);
+            $connection->executeStatement('DELETE FROM dmstr_log_entries WHERE object_class = :class AND object_id = :id', ['class' => Conversation::class, 'id' => $id]);
+            $connection->delete('neuron_conversation', ['id' => $id], ['id' => TestSql::UUID]);
         }
         static::ensureKernelShutdown();
 
         AgentFixtures::cleanUp();
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

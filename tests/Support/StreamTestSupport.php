@@ -10,7 +10,6 @@ use ApiPlatform\Symfony\Bundle\Test\Client;
 use Dmstr\ApiConfiguration\Entity\ApiConfiguration;
 use Dmstr\NeuronAiBundle\Anonymous\CapabilityToken;
 use Dmstr\NeuronAiBundle\Conversation\ConversationStatus;
-use Dmstr\NeuronAiBundle\Conversation\TurnLock;
 use Dmstr\NeuronAiBundle\Entity\Agent;
 use Dmstr\NeuronAiBundle\Entity\AgentVersion;
 use Dmstr\NeuronAiBundle\Entity\Conversation;
@@ -21,8 +20,8 @@ use Dmstr\NeuronAiBundle\Stream\StreamEventStore;
 use Dmstr\NeuronAiBundle\Testing\FakeMcpTransportFactory;
 use Dmstr\NeuronAiBundle\Testing\FakeProviderFactory;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
+use Dmstr\NeuronAiBundle\Tests\Kernel\TestKernel;
 use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManagerInterface;
 use NeuronAI\Chat\Messages\AssistantMessage;
 use NeuronAI\Chat\Messages\Message as NeuronMessage;
@@ -45,8 +44,9 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
  *   ({@see ConversationConnections}), MCP connections with the name prefix
  *   `test-stream-`, records and stored events read fresh from the
  *   database;
- * - a second database session that holds the conversation's advisory turn
- *   lock (as in ConcurrencyTest), so a turn counts as running;
+ * - a second database session that holds the conversation's turn lock
+ *   ({@see TestSql::tryTurnLock()}, as in ConcurrencyTest), so a turn
+ *   counts as running;
  * - provider marks ({@see providerMarks()}): what ran since a mark (no
  *   provider built, no request, nothing embedded) and the one request
  *   recorded since, with its message contents;
@@ -84,11 +84,12 @@ trait StreamTestSupport
         $this->second?->close();
         $this->second = null;
         foreach ($this->conversationIds as $id) {
-            $this->dbal()->executeStatement('DELETE FROM neuron_conversation WHERE id = :id', ['id' => $id]);
+            $this->dbal()->executeStatement('DELETE FROM neuron_conversation WHERE id = :id', ['id' => $id], ['id' => TestSql::UUID]);
         }
         $this->dbal()->executeStatement('DELETE FROM dmstr_api_configuration WHERE name LIKE :prefix', ['prefix' => 'test-stream-%']);
         if ($this->usesStore) {
-            $this->dbal()->executeStatement('TRUNCATE embedding, neuron_collection CASCADE');
+            // The store table exists only with the knowledge base.
+            TestDatabase::truncate($this->dbal(), TestKernel::STORE_TABLE, 'neuron_collection');
         }
         parent::tearDown();
     }
@@ -330,13 +331,13 @@ trait StreamTestSupport
     {
         return array_map(
             static fn (array $row): array => [(int) $row['id'], (string) $row['type']],
-            $this->dbal()->fetchAllAssociative('SELECT id, type FROM neuron_stream_event WHERE conversation_id = :id ORDER BY id', ['id' => (string) $conversation->getId()]),
+            $this->dbal()->fetchAllAssociative('SELECT id, type FROM neuron_stream_event WHERE conversation_id = :id ORDER BY id', ['id' => $conversation->getId()], ['id' => TestSql::UUID]),
         );
     }
 
     private function cancelRequestedAt(Conversation $conversation): ?string
     {
-        $value = $this->dbal()->fetchOne('SELECT cancel_requested_at FROM neuron_conversation WHERE id = :id', ['id' => (string) $conversation->getId()]);
+        $value = $this->dbal()->fetchOne('SELECT cancel_requested_at FROM neuron_conversation WHERE id = :id', ['id' => $conversation->getId()], ['id' => TestSql::UUID]);
 
         return false === $value ? null : $value;
     }
@@ -347,7 +348,7 @@ trait StreamTestSupport
      */
     private function requestCancel(Conversation $conversation): void
     {
-        $this->dbal()->executeStatement('UPDATE neuron_conversation SET cancel_requested_at = now() WHERE id = :id', ['id' => (string) $conversation->getId()]);
+        $this->dbal()->update('neuron_conversation', ['cancel_requested_at' => TestSql::now()], ['id' => $conversation->getId()], ['cancel_requested_at' => TestSql::TIMESTAMP, 'id' => TestSql::UUID]);
     }
 
     /**
@@ -356,14 +357,14 @@ trait StreamTestSupport
      */
     private function holdLock(Conversation $conversation): void
     {
-        $this->second ??= DriverManager::getConnection($this->dbal()->getParams());
-        self::assertTrue((bool) $this->second->fetchOne('SELECT pg_try_advisory_lock(CAST(:key AS BIGINT))', ['key' => TurnLock::keyFor($conversation->getId())]));
+        $this->second ??= TestSql::separateSession($this->dbal());
+        self::assertTrue(TestSql::tryTurnLock($this->second, $conversation->getId()));
     }
 
     private function releaseLock(Conversation $conversation): void
     {
         self::assertNotNull($this->second);
-        self::assertTrue((bool) $this->second->fetchOne('SELECT pg_advisory_unlock(CAST(:key AS BIGINT))', ['key' => TurnLock::keyFor($conversation->getId())]));
+        self::assertTrue(TestSql::releaseTurnLock($this->second, $conversation->getId()));
     }
 
     private function eventStore(): StreamEventStore
@@ -467,7 +468,8 @@ trait StreamTestSupport
     /**
      * An anonymous conversation created through the public endpoint from
      * a release with an agent named $name, whose candidate is $configuration
-     * (the `anthropic` fixture connection) and a new collection at retrieval depth 3,
+     * (the `anthropic` fixture connection) and, with the knowledge base, a
+     * new collection at retrieval depth 3 ({@see fixtureRetrieval()}),
      * published through the API on the shared client. The caller cleans up
      * with {@see AnonymousFixtures::cleanUp()}.
      *
@@ -480,11 +482,10 @@ trait StreamTestSupport
     {
         // The candidate names the fixture connection; the publish below resolves it.
         ConversationConnections::anthropic();
-        $collection = AgentFixtures::collection($slug);
         $created = AgentFixtures::send($this->client, 'POST', AgentFixtures::AGENTS, AgentFixtures::ADMIN, [
             'name' => $name,
             'slug' => AgentFixtures::PREFIX.$slug,
-            'candidate' => AgentFixtures::validCandidate($configuration + ['collections' => [$collection->getName()], 'retrievalDepth' => 3]),
+            'candidate' => AgentFixtures::validCandidate($configuration + self::fixtureRetrieval($slug, byName: true)),
         ]);
         self::assertSame(201, $created->getStatusCode(), $created->getContent(false));
         $published = AgentFixtures::send($this->client, 'POST', AgentFixtures::AGENTS.'/'.$created->toArray()['id'].'/publish', AgentFixtures::ADMIN);
@@ -527,14 +528,14 @@ trait StreamTestSupport
 
     private static function anonymousConversationId(string $token): string
     {
-        return (string) AnonymousFixtures::connection()->fetchOne('SELECT id FROM neuron_conversation WHERE token_hash = :hash', ['hash' => CapabilityToken::hash($token)]);
+        return TestSql::uuid(AnonymousFixtures::connection()->fetchOne('SELECT id FROM neuron_conversation WHERE token_hash = :hash', ['hash' => CapabilityToken::hash($token)]));
     }
 
     /**
      * The configuration of a fixture version: the candidate defaults with the
-     * `anthropic` fixture connection (full id) and its model, a new
-     * collection named $collection (after the prefix of
-     * {@see AgentFixtures}) at retrieval depth 3, plus $keys.
+     * `anthropic` fixture connection (full id) and its model, with the
+     * knowledge base a new collection named $collection at retrieval
+     * depth 3 ({@see fixtureRetrieval()}), plus $keys.
      *
      * @param array<string, mixed> $keys
      *
@@ -542,9 +543,27 @@ trait StreamTestSupport
      */
     private function agentVersionConfiguration(string $collection, array $keys): array
     {
-        $created = AgentFixtures::collection($collection);
+        return $keys + ['model' => ConversationConnections::modelId()] + self::fixtureRetrieval($collection) + Agent::candidateDefaults();
+    }
 
-        return $keys + ['model' => ConversationConnections::modelId(), 'collections' => [$created->getId()->toRfc4122()], 'retrievalDepth' => 3] + Agent::candidateDefaults();
+    /**
+     * The retrieval keys of a fixture agent: a new collection named $name
+     * (after the prefix of {@see AgentFixtures}), referenced by full id or,
+     * with $byName, by name, at retrieval depth 3. Without the knowledge
+     * base ({@see TestKernel::knowledgeBaseInstalled()}) none: a collection
+     * cannot be stored there (its embedding dimension is filled by the
+     * store package) and a version that names one is refused with 422.
+     *
+     * @return array<string, mixed>
+     */
+    private static function fixtureRetrieval(string $name, bool $byName = false): array
+    {
+        if (!TestKernel::knowledgeBaseInstalled()) {
+            return [];
+        }
+        $collection = AgentFixtures::collection($name);
+
+        return ['collections' => [$byName ? $collection->getName() : $collection->getId()->toRfc4122()], 'retrievalDepth' => 3];
     }
 
     /**
@@ -620,3 +639,7 @@ trait StreamTestSupport
         return $conversation instanceof Conversation ? (string) $conversation->getId() : $conversation;
     }
 }
+
+// - revised 2026-12-01 (store table truncated only when it exists)
+// - revised 2026-12-01 (fixture agents get a collection only with the knowledge base)
+// - revised 2026-12-01 (MySQL 8)

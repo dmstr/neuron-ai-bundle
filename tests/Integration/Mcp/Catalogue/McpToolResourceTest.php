@@ -9,6 +9,7 @@ namespace Dmstr\NeuronAiBundle\Tests\Integration\Mcp\Catalogue;
 use ApiPlatform\Symfony\Bundle\Test\ApiTestCase;
 use Dmstr\NeuronAiBundle\Entity\Refs\McpTool;
 use Dmstr\NeuronAiBundle\Tests\Support\CatalogueDatabaseTrait;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Dmstr\SymfonyJobQueue\Message\JobMessage;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -70,7 +71,8 @@ final class McpToolResourceTest extends ApiTestCase
         $docsRows = self::rows($docs);
         self::assertSame(['fetch', 'search'], array_keys($docsRows));
         self::assertSame('Fetch a page by URL', $docsRows['fetch']['description']);
-        self::assertSame(['type' => 'object', 'required' => ['url']], json_decode((string) $docsRows['fetch']['input_schema'], true));
+        // Straight from the JSON column: MySQL reorders the keys.
+        self::assertSame(TestSql::sortKeys(['type' => 'object', 'required' => ['url']]), TestSql::sortKeys(TestSql::json($docsRows['fetch']['input_schema'])));
         self::assertNull($docsRows['search']['last_error']);
         self::assertSame(['page'], array_keys(self::rows($wiki)));
         self::assertSame(['legacy'], array_keys(self::rows($old)));
@@ -281,3 +283,5 @@ final class McpToolResourceTest extends ApiTestCase
         return $names;
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

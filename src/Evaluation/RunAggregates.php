@@ -6,9 +6,11 @@ declare(strict_types=1);
 
 namespace Dmstr\NeuronAiBundle\Evaluation;
 
+use Dmstr\NeuronAiBundle\Doctrine\SqlPlatform;
 use Dmstr\NeuronAiBundle\Entity\EvalResult;
 use Dmstr\NeuronAiBundle\Entity\EvalRun;
 use Doctrine\ORM\EntityManagerInterface;
+use Symfony\Bridge\Doctrine\Types\UuidType;
 
 /**
  * The judge aggregates of an {@see EvalRun}: `verdictCounts`
@@ -76,14 +78,20 @@ final class RunAggregates
      */
     public function refreshRetrieval(EvalRun $run): void
     {
+        $connection = $this->entityManager->getConnection();
+        // `1.0 / n` is an exact numeric on PostgreSQL; on MySQL it is a
+        // DECIMAL with 4 more decimals only (div_precision_increment), so
+        // the MySQL form divides as DOUBLE (`1E0`).
+        $one = SqlPlatform::isMySql($connection) ? '1E0' : '1.0';
         /** @var list<array{retrieval_status: string|null, total: int|string, hits: int|string|null, reciprocal_rank_sum: float|int|string|null}> $rows */
-        $rows = $this->entityManager->getConnection()->fetchAllAssociative(
+        $rows = $connection->fetchAllAssociative(
             'SELECT retrieval_status, COUNT(*) AS total,'
             .' SUM(CASE WHEN recall_hit THEN 1 ELSE 0 END) AS hits,'
-            .' SUM(CASE WHEN first_relevant_rank > 0 THEN 1.0 / first_relevant_rank ELSE 0 END) AS reciprocal_rank_sum'
+            .' SUM(CASE WHEN first_relevant_rank > 0 THEN '.$one.' / first_relevant_rank ELSE 0 END) AS reciprocal_rank_sum'
             .' FROM neuron_eval_result WHERE eval_run_id = :run AND retrieval_status IS NOT NULL'
             .' GROUP BY retrieval_status',
             ['run' => $run->getId()->toRfc4122()],
+            ['run' => UuidType::NAME],
         );
 
         $aggregates = self::retrieval($rows);

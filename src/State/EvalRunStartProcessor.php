@@ -18,6 +18,8 @@ use Dmstr\NeuronAiBundle\Entity\EvalRun;
 use Dmstr\NeuronAiBundle\Evaluation\BatchRunner;
 use Dmstr\NeuronAiBundle\Evaluation\EvalQuestionStatus;
 use Dmstr\NeuronAiBundle\Evaluation\EvalRunStatus;
+use Dmstr\NeuronAiBundle\Knowledge\KnowledgeBaseAvailability;
+use Dmstr\NeuronAiBundle\Knowledge\KnowledgeBaseUnavailableException;
 use Dmstr\SymfonyJobQueue\Service\JobQueueService;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\HttpFoundation\Request;
@@ -61,7 +63,10 @@ use Symfony\Component\Uid\Uuid;
  *  - `retrievalOnly` is not combined with `mode` `agent`;
  *  - `mode` `retrieval` and `retrievalOnly` need a version with knowledge
  *    collections;
- *  - at least one question is `active`.
+ *  - at least one question is `active`;
+ *  - without the knowledge base ({@see KnowledgeBaseAvailability}), mode
+ *    `retrieval`, `retrievalOnly` and a version with knowledge collections
+ *    are refused ({@see KnowledgeBaseUnavailableException}).
  *
  * Mode and retrieval-only work the same for previews and published
  * versions.
@@ -99,6 +104,7 @@ final class EvalRunStartProcessor implements ProcessorInterface
         private readonly TokenStorageInterface $tokenStorage,
         private readonly AgentReferenceResolver $agentReferenceResolver,
         private readonly AgentPreviewFactory $previewFactory,
+        private readonly ?KnowledgeBaseAvailability $knowledgeBase = null,
     ) {
     }
 
@@ -235,11 +241,19 @@ final class EvalRunStartProcessor implements ProcessorInterface
      *
      * @param string|null $requested `retrieval`, `agent` (checked by the schema) or null
      *
-     * @throws UnprocessableEntityHttpException for `retrieval` or a retrieval-only run on a version without knowledge collections, or for a retrieval-only run in mode `agent`
+     * @throws UnprocessableEntityHttpException  for `retrieval` or a retrieval-only run on a version without knowledge collections, or for a retrieval-only run in mode `agent`
+     * @throws KnowledgeBaseUnavailableException without the knowledge base: for `retrieval`, a retrieval-only run or a version with knowledge collections
      */
     private function mode(AgentVersion $version, ?string $requested, bool $retrievalOnly): string
     {
-        $hasCollections = [] !== AgentConfiguration::fromArray($version->getConfiguration())->collections;
+        $collections = AgentConfiguration::fromArray($version->getConfiguration())->collections;
+        if (null !== $this->knowledgeBase && !$this->knowledgeBase->isAvailable() && ($retrievalOnly || BatchRunner::MODE_RETRIEVAL === $requested)) {
+            // A retrieval measurement without a knowledge base would only
+            // record misses.
+            throw new KnowledgeBaseUnavailableException();
+        }
+        $this->knowledgeBase?->assertCollectionsAllowed($collections);
+        $hasCollections = [] !== $collections;
 
         if ($retrievalOnly) {
             if (BatchRunner::MODE_AGENT === $requested) {
@@ -329,3 +343,5 @@ final class EvalRunStartProcessor implements ProcessorInterface
 }
 
 // - revised 2026-10-13
+
+// - revised 2026-12-01 (refused without the knowledge base)

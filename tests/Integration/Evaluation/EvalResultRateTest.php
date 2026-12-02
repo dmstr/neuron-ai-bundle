@@ -14,6 +14,7 @@ use Dmstr\NeuronAiBundle\Evaluation\EvalResultStatus;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestHeaderAuthenticator;
 use Dmstr\NeuronAiBundle\Tests\Support\Port\InMemoryEvaluationSettings;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -93,15 +94,15 @@ final class EvalResultRateTest extends ApiTestCase
         self::assertNotEmpty($body['humanRatedAt']);
 
         $row = $this->resultRow($result);
-        self::assertEquals(['score' => 4, 'correct' => true, 'comment' => 'Interval right, source missing.'], json_decode((string) $row['human_rating'], true));
+        self::assertEquals(['score' => 4, 'correct' => true, 'comment' => 'Interval right, source missing.'], TestSql::json($row['human_rating']));
         self::assertSame(self::REVIEWER, $row['human_rated_by']);
-        self::assertGreaterThanOrEqual($before, new \DateTimeImmutable((string) $row['human_rated_at']));
+        self::assertGreaterThanOrEqual($before, TestSql::timestamp($row['human_rated_at']));
 
         // A new rating replaces the previous one, with its own author.
         $again = $this->rate($result, ['score' => 2], self::ROLES_REVIEWER, self::PREFIX.'second');
         self::assertSame(200, $again->getStatusCode(), $again->getContent(false));
         $row = $this->resultRow($result);
-        self::assertEquals(['score' => 2], json_decode((string) $row['human_rating'], true));
+        self::assertEquals(['score' => 2], TestSql::json($row['human_rating']));
         self::assertSame(self::PREFIX.'second', $row['human_rated_by']);
     }
 
@@ -304,7 +305,7 @@ final class EvalResultRateTest extends ApiTestCase
      */
     private function resultRow(string $id): array
     {
-        $row = $this->dbal()->fetchAssociative('SELECT * FROM neuron_eval_result WHERE id = :id', ['id' => $id]);
+        $row = $this->dbal()->fetchAssociative('SELECT * FROM neuron_eval_result WHERE id = :id', ['id' => $id], ['id' => TestSql::UUID]);
         self::assertIsArray($row, 'Result '.$id.' is missing.');
 
         return $row;
@@ -337,8 +338,10 @@ final class EvalResultRateTest extends ApiTestCase
         $connection = static::getContainer()->get('doctrine.dbal.default_connection');
         $questions = ['prefix' => self::PREFIX.'%'];
 
-        $connection->executeStatement('DELETE FROM neuron_eval_result WHERE eval_question_id IN (SELECT id FROM neuron_eval_question WHERE key LIKE :prefix)', $questions);
-        $connection->executeStatement('DELETE FROM neuron_eval_question WHERE key LIKE :prefix', $questions);
+        $connection->executeStatement('DELETE FROM neuron_eval_result WHERE eval_question_id IN (SELECT id FROM neuron_eval_question WHERE neuron_eval_question.key LIKE :prefix)', $questions);
+        $connection->executeStatement('DELETE FROM neuron_eval_question WHERE neuron_eval_question.key LIKE :prefix', $questions);
         static::ensureKernelShutdown();
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

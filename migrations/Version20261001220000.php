@@ -6,7 +6,9 @@ declare(strict_types=1);
 
 namespace Dmstr\NeuronAiBundle\Migrations;
 
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Schema\Schema;
+use Doctrine\DBAL\Types\Types;
 use Doctrine\Migrations\AbstractMigration;
 
 /**
@@ -26,23 +28,34 @@ final class Version20261001220000 extends AbstractMigration
 
     public function up(Schema $schema): void
     {
-        $this->addSql('CREATE TABLE neuron_stream_event (id BIGSERIAL NOT NULL, conversation_id UUID NOT NULL, message_id UUID NOT NULL, type VARCHAR(20) NOT NULL, payload JSON NOT NULL, created_at TIMESTAMP(0) WITH TIME ZONE NOT NULL, PRIMARY KEY(id))');
-        $this->addSql('CREATE INDEX idx_neuron_stream_event_conversation ON neuron_stream_event (conversation_id, id)');
+        $table = $schema->createTable('neuron_stream_event');
+        // BIGSERIAL on PostgreSQL, BIGINT AUTO_INCREMENT on MySQL.
+        $table->addColumn('id', Types::BIGINT, ['autoincrement' => true]);
+        $table->addColumn('conversation_id', 'uuid');
+        $table->addColumn('message_id', 'uuid');
+        $table->addColumn('type', Types::STRING, ['length' => 20]);
+        $table->addColumn('payload', Types::JSON);
+        $table->addColumn('created_at', Types::DATETIMETZ_IMMUTABLE);
+        $table->setPrimaryKey(['id']);
+        $table->addIndex(['conversation_id', 'id'], 'idx_neuron_stream_event_conversation');
         // The ORM schema tool adds this foreign-key index next to the
         // composite one; created here so the schema diff stays empty.
-        $this->addSql('CREATE INDEX IDX_9E0DCFC79AC0396 ON neuron_stream_event (conversation_id)');
-        $this->addSql("COMMENT ON COLUMN neuron_stream_event.conversation_id IS '(DC2Type:uuid)'");
-        $this->addSql("COMMENT ON COLUMN neuron_stream_event.message_id IS '(DC2Type:uuid)'");
-        $this->addSql("COMMENT ON COLUMN neuron_stream_event.created_at IS '(DC2Type:datetimetz_immutable)'");
-        $this->addSql('ALTER TABLE neuron_stream_event ADD CONSTRAINT FK_9E0DCFC79AC0396 FOREIGN KEY (conversation_id) REFERENCES neuron_conversation (id) ON DELETE CASCADE NOT DEFERRABLE INITIALLY IMMEDIATE');
+        $table->addIndex(['conversation_id'], 'IDX_9E0DCFC79AC0396');
+        $table->addForeignKeyConstraint('neuron_conversation', ['conversation_id'], ['id'], ['onDelete' => 'CASCADE'], 'FK_9E0DCFC79AC0396');
 
-        $this->addSql('ALTER TABLE neuron_conversation ADD cancel_requested_at TIMESTAMP(0) WITH TIME ZONE DEFAULT NULL');
-        $this->addSql("COMMENT ON COLUMN neuron_conversation.cancel_requested_at IS '(DC2Type:datetimetz_immutable)'");
+        $schema->getTable('neuron_conversation')
+            ->addColumn('cancel_requested_at', Types::DATETIMETZ_IMMUTABLE, ['notnull' => false]);
     }
 
     public function down(Schema $schema): void
     {
-        $this->addSql('ALTER TABLE neuron_conversation DROP cancel_requested_at');
-        $this->addSql('DROP TABLE neuron_stream_event');
+        $schema->getTable('neuron_conversation')->dropColumn('cancel_requested_at');
+        $schema->dropTable('neuron_stream_event');
+    }
+
+    public function isTransactional(): bool
+    {
+        // DDL commits implicitly on MySQL.
+        return !$this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform;
     }
 }

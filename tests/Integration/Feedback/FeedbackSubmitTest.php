@@ -10,6 +10,7 @@ use ApiPlatform\Symfony\Bundle\Test\ApiTestCase;
 use Dmstr\NeuronAiBundle\Anonymous\CapabilityToken;
 use Dmstr\NeuronAiBundle\Conversation\MessageKind;
 use Dmstr\NeuronAiBundle\Conversation\MessageStatus;
+use Dmstr\NeuronAiBundle\Doctrine\SqlPlatform;
 use Dmstr\NeuronAiBundle\Entity\Agent;
 use Dmstr\NeuronAiBundle\Entity\AgentVersion;
 use Dmstr\NeuronAiBundle\Entity\Conversation;
@@ -21,6 +22,7 @@ use Dmstr\NeuronAiBundle\Tests\Kernel\TestHeaderAuthenticator;
 use Dmstr\NeuronAiBundle\Tests\Support\AgentFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\ConversationConnections;
 use Dmstr\NeuronAiBundle\Tests\Support\Port\InMemoryEvaluationSettings;
+use Dmstr\NeuronAiBundle\Tests\Support\TestSql;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
@@ -143,7 +145,7 @@ final class FeedbackSubmitTest extends ApiTestCase
 
         self::assertSame(201, $response->getStatusCode(), $response->getContent(false));
         self::assertSame(self::messageIri($message), $response->toArray()['message']);
-        self::assertSame((string) $message->getId(), self::rows($conversation)[0]['message_id']);
+        self::assertSame((string) $message->getId(), TestSql::uuid(self::rows($conversation)[0]['message_id']));
     }
 
     public function testCapabilityTokenHolderSubmitsAsEndUser(): void
@@ -718,7 +720,8 @@ final class FeedbackSubmitTest extends ApiTestCase
     {
         return self::connection()->fetchAllAssociative(
             'SELECT * FROM neuron_feedback WHERE conversation_id = :id ORDER BY created_at',
-            ['id' => (string) $conversation->getId()],
+            ['id' => $conversation->getId()],
+            ['id' => TestSql::UUID],
         );
     }
 
@@ -731,9 +734,9 @@ final class FeedbackSubmitTest extends ApiTestCase
         static::bootKernel();
         $connection = self::connection();
         $ids = $connection->fetchFirstColumn('SELECT id FROM neuron_conversation WHERE owner_subject LIKE :prefix', ['prefix' => self::PREFIX.'%']);
-        $ids = array_values(array_unique([...array_map('strval', $ids), ...self::$anonymousIds]));
+        $ids = array_values(array_unique([...TestSql::uuids($ids), ...self::$anonymousIds]));
         if ([] !== $ids) {
-            $connection->executeStatement('DELETE FROM neuron_conversation WHERE id IN (:ids)', ['ids' => $ids], ['ids' => ArrayParameterType::STRING]);
+            $connection->executeStatement('DELETE FROM neuron_conversation WHERE id IN (:ids)', ['ids' => SqlPlatform::uuidList($connection, $ids)], ['ids' => SqlPlatform::UUID_LIST]);
             $connection->executeStatement('DELETE FROM dmstr_log_entries WHERE object_class = :class AND object_id IN (:ids)', ['class' => Conversation::class, 'ids' => $ids], ['ids' => ArrayParameterType::STRING]);
         }
         self::$anonymousIds = [];
@@ -758,3 +761,5 @@ final class FeedbackSubmitTest extends ApiTestCase
         return $connection;
     }
 }
+
+// - revised 2026-12-01 (MySQL 8)

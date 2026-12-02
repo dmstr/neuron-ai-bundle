@@ -9,8 +9,11 @@ namespace Dmstr\NeuronAiBundle\State;
 use ApiPlatform\Metadata\Operation;
 use ApiPlatform\State\ProcessorInterface;
 use Dmstr\NeuronAiBundle\Conversation\TurnLock;
+use Dmstr\NeuronAiBundle\Doctrine\SqlPlatform;
 use Dmstr\NeuronAiBundle\Entity\Conversation;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Types\Types;
+use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
@@ -42,8 +45,9 @@ final class ConversationCancelProcessor implements ProcessorInterface
         $running = $this->lock->isHeld($data->getId());
         if ($running) {
             $this->connection->executeStatement(
-                'UPDATE neuron_conversation SET cancel_requested_at = now() WHERE id = :id',
-                ['id' => $data->getId()->toRfc4122()],
+                'UPDATE neuron_conversation SET cancel_requested_at = :now WHERE id = :id',
+                ['now' => SqlPlatform::utcNow(), 'id' => $data->getId()->toRfc4122()],
+                ['now' => Types::DATETIMETZ_IMMUTABLE, 'id' => UuidType::NAME],
             );
         }
 

@@ -6,7 +6,10 @@ declare(strict_types=1);
 
 namespace Dmstr\NeuronAiBundle\Migrations;
 
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Schema\Schema;
+use Doctrine\DBAL\Types\Types;
 use Doctrine\Migrations\AbstractMigration;
 
 /**
@@ -16,7 +19,7 @@ use Doctrine\Migrations\AbstractMigration;
  * them). The conversation reference is SET NULL when the conversation is
  * deleted: the file outlives it, `created_by`/`updated_by` keep the ids.
  *
- * The SQL follows the ORM schema tool's output for the entity mapping
+ * The schema follows the ORM schema tool's output for the entity mapping
  * (FK name, types, DC2Type comments), so the ORM diff stays clean.
  */
 final class Version20261016090000 extends AbstractMigration
@@ -28,18 +31,39 @@ final class Version20261016090000 extends AbstractMigration
 
     public function up(Schema $schema): void
     {
-        $this->addSql('CREATE TABLE neuron_artifact (id UUID NOT NULL, conversation_id UUID DEFAULT NULL, owner_subject VARCHAR(255) NOT NULL, path VARCHAR(1024) NOT NULL, path_lower VARCHAR(1024) NOT NULL, size_bytes INT NOT NULL, created_at TIMESTAMP(0) WITH TIME ZONE NOT NULL, updated_at TIMESTAMP(0) WITH TIME ZONE NOT NULL, created_by VARCHAR(36) NOT NULL, updated_by VARCHAR(36) NOT NULL, PRIMARY KEY(id))');
-        $this->addSql('CREATE UNIQUE INDEX uniq_neuron_artifact_owner_path_lower ON neuron_artifact (owner_subject, path_lower)');
-        $this->addSql('CREATE INDEX idx_neuron_artifact_conversation ON neuron_artifact (conversation_id)');
-        $this->addSql("COMMENT ON COLUMN neuron_artifact.id IS '(DC2Type:uuid)'");
-        $this->addSql("COMMENT ON COLUMN neuron_artifact.conversation_id IS '(DC2Type:uuid)'");
-        $this->addSql("COMMENT ON COLUMN neuron_artifact.created_at IS '(DC2Type:datetimetz_immutable)'");
-        $this->addSql("COMMENT ON COLUMN neuron_artifact.updated_at IS '(DC2Type:datetimetz_immutable)'");
-        $this->addSql('ALTER TABLE neuron_artifact ADD CONSTRAINT FK_936408169AC0396 FOREIGN KEY (conversation_id) REFERENCES neuron_conversation (id) ON DELETE SET NULL NOT DEFERRABLE INITIALLY IMMEDIATE');
+        $platform = $this->connection->getDatabasePlatform();
+        $this->abortIf(!$platform instanceof PostgreSQLPlatform && !$platform instanceof AbstractMySQLPlatform, 'Unsupported database platform '.$platform::class.'.');
+
+        $table = $schema->createTable('neuron_artifact');
+        $table->addColumn('id', 'uuid');
+        $table->addColumn('conversation_id', 'uuid', ['notnull' => false]);
+        $table->addColumn('owner_subject', Types::STRING, ['length' => 255]);
+        $table->addColumn('path', Types::STRING, ['length' => 1024]);
+        $table->addColumn('path_lower', Types::STRING, ['length' => 1024]);
+        $table->addColumn('size_bytes', Types::INTEGER);
+        $table->addColumn('created_at', Types::DATETIMETZ_IMMUTABLE);
+        $table->addColumn('updated_at', Types::DATETIMETZ_IMMUTABLE);
+        $table->addColumn('created_by', Types::STRING, ['length' => 36]);
+        $table->addColumn('updated_by', Types::STRING, ['length' => 36]);
+        $table->setPrimaryKey(['id']);
+        if ($platform instanceof PostgreSQLPlatform) {
+            // PostgreSQL only: in utf8mb4 the key (255 + 1024 characters)
+            // exceeds the 3072 bytes of an InnoDB index.
+            $table->addUniqueIndex(['owner_subject', 'path_lower'], 'uniq_neuron_artifact_owner_path_lower');
+        }
+        // The MySQL equivalent of uniq_neuron_artifact_owner_path_lower is added by Version20261201212304.
+        $table->addIndex(['conversation_id'], 'idx_neuron_artifact_conversation');
+        $table->addForeignKeyConstraint('neuron_conversation', ['conversation_id'], ['id'], ['onDelete' => 'SET NULL'], 'FK_936408169AC0396');
     }
 
     public function down(Schema $schema): void
     {
-        $this->addSql('DROP TABLE neuron_artifact');
+        $schema->dropTable('neuron_artifact');
+    }
+
+    public function isTransactional(): bool
+    {
+        // DDL commits implicitly on MySQL.
+        return !$this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform;
     }
 }
