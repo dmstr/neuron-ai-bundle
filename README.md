@@ -1308,7 +1308,7 @@ Creations are counted per client address in a sliding window of one hour (`creat
 
 #### Address hash
 
-The client address is hashed with HMAC-SHA256 under `anonymous.address_hash_key` (independent of `APP_SECRET`; an empty key makes the creation fail instead of hashing with a guessable key). The hash keys the rate limiter and is stored as `addressHash`; it is serialized only in the group `conversation:admin`, which `GET /conversations` and `GET /conversations/{id}` add for holders of `neuronai:conversation:read_any`, and it is deleted with the conversation. The address itself is never stored.
+The client address is hashed with HMAC-SHA256 under `anonymous.address_hash_key` (independent of `APP_SECRET`; an empty key makes the creation fail when the address is hashed, instead of hashing with a guessable key; a host that disables anonymous creation with a creation limit of 0 needs no key, and its creation requests answer 403). The hash keys the rate limiter and is stored as `addressHash`; it is serialized only in the group `conversation:admin`, which `GET /conversations` and `GET /conversations/{id}` add for holders of `neuronai:conversation:read_any`, and it is deleted with the conversation. The address itself is never stored.
 
 #### Retention and purge
 
