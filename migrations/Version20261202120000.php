@@ -13,14 +13,15 @@ use Doctrine\Migrations\AbstractMigration;
 
 /**
  * Public access per agent on `neuron_agent`: `public_access` (off for every
- * existing agent) and its optional call limit per address and hour; null
- * falls back to the anonymous conversations policy.
+ * existing agent), its optional call limit per address and hour (null falls
+ * back to the anonymous conversations policy) and `public_mcp_tools`, the
+ * opt-in for MCP tools in public chats (off for every existing agent).
  */
 final class Version20261202120000 extends AbstractMigration
 {
     public function getDescription(): string
     {
-        return 'Add public access and its call limit to neuron_agent (dmstr/neuron-ai-bundle)';
+        return 'Add public access, its call limit and the MCP tools opt-in to neuron_agent (dmstr/neuron-ai-bundle)';
     }
 
     public function up(Schema $schema): void
@@ -28,6 +29,7 @@ final class Version20261202120000 extends AbstractMigration
         $table = $schema->getTable('neuron_agent');
         $table->addColumn('public_access', Types::BOOLEAN, ['default' => false]);
         $table->addColumn('public_calls_per_address_and_hour', Types::INTEGER, ['notnull' => false]);
+        $table->addColumn('public_mcp_tools', Types::BOOLEAN, ['default' => false]);
     }
 
     public function down(Schema $schema): void
@@ -35,6 +37,7 @@ final class Version20261202120000 extends AbstractMigration
         $table = $schema->getTable('neuron_agent');
         $table->dropColumn('public_access');
         $table->dropColumn('public_calls_per_address_and_hour');
+        $table->dropColumn('public_mcp_tools');
     }
 
     public function isTransactional(): bool

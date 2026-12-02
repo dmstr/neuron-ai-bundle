@@ -257,10 +257,11 @@ class Agent implements JsonSchemaProviderInterface
      * Public chat without login. On: any website or app can chat with this
      * agent at `POST /public/agents/{slug}/conversations` (below the API base
      * path), without credentials. Visitors see only the answer and its
-     * sources, never tool calls, reasoning or internal data. Everything the
-     * agent can reach (its collections and MCP tools) becomes public, so switch
-     * it on only for public content. Off (default): the address answers 404.
-     * Switching it off also stops chats that are already running.
+     * sources, never tool calls, reasoning or internal data. The agent's
+     * collections become public, so switch it on only for public content;
+     * its MCP tools stay off unless "Public: MCP tools" is on as well. Off
+     * (default): the address answers 404. Switching it off also stops chats
+     * that are already running.
      */
     #[ORM\Column(name: 'public_access', type: Types::BOOLEAN, options: ['default' => false])]
     #[ApiProperty(openapiContext: ['title' => 'Public chat (no login)'])]
@@ -283,6 +284,21 @@ class Agent implements JsonSchemaProviderInterface
     #[Groups([self::GROUP_READ, self::GROUP_WRITE])]
     #[Gedmo\Versioned]
     private ?int $publicCallsPerAddressAndHour = null;
+
+    /**
+     * MCP tools in public chats. Off (default): visitors of the public chat
+     * get no MCP tools at all, only the agent's knowledge. On: visitors can
+     * make the agent call its MCP tools, which anyone on the internet can
+     * then steer through their questions; switch it on only for tools that
+     * read public data. Tools of restricted connections (and of every
+     * `client_credentials` connection, whose service account acts for
+     * everyone) are never offered in a public chat, whatever this says.
+     */
+    #[ORM\Column(name: 'public_mcp_tools', type: Types::BOOLEAN, options: ['default' => false])]
+    #[ApiProperty(openapiContext: ['title' => 'Public: MCP tools'])]
+    #[Groups([self::GROUP_READ, self::GROUP_WRITE])]
+    #[Gedmo\Versioned]
+    private bool $publicMcpTools = false;
 
     /** The version conversations use; set by publish and rollback only. */
     #[ORM\ManyToOne(targetEntity: AgentVersion::class)]
@@ -469,6 +485,18 @@ class Agent implements JsonSchemaProviderInterface
     public function setPublicCallsPerAddressAndHour(?int $publicCallsPerAddressAndHour): self
     {
         $this->publicCallsPerAddressAndHour = $publicCallsPerAddressAndHour;
+
+        return $this;
+    }
+
+    public function isPublicMcpTools(): bool
+    {
+        return $this->publicMcpTools;
+    }
+
+    public function setPublicMcpTools(bool $publicMcpTools): self
+    {
+        $this->publicMcpTools = $publicMcpTools;
 
         return $this;
     }

@@ -53,7 +53,7 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
  * gate {@see TurnPersistence::gate()}): an agent that is not public answers
  * 404 and stores nothing; starts and questions are limited per agent and
  * client address, with the agent's own limit over the policy's (429); a
- * public conversation may offer MCP tools.
+ * public conversation offers MCP tools only when its agent opted in.
  */
 final class PublicAgentConversationTest extends TestCase
 {
@@ -145,14 +145,19 @@ final class PublicAgentConversationTest extends TestCase
         $this->persistence(null)->gate($conversation, null);
     }
 
-    public function testPublicConversationOffersMcpToolsOtherAnonymousOnesDoNot(): void
+    public function testPublicConversationOffersMcpToolsOnlyWithTheOptIn(): void
     {
         $this->agent = $this->publishedAgent()->setPublicAccess(true);
         $public = $this->publicConversation();
         $anonymous = $this->publicConversation()->setOrigin(null);
 
-        self::assertTrue(TurnPersistence::offersMcpTools($public, true));
+        self::assertFalse(TurnPersistence::offersMcpTools($public, true), 'public access alone releases no MCP tools');
         self::assertFalse(TurnPersistence::offersMcpTools($anonymous, true));
+
+        $this->agent->setPublicMcpTools(true);
+
+        self::assertTrue(TurnPersistence::offersMcpTools($public, true));
+        self::assertFalse(TurnPersistence::offersMcpTools($anonymous, true), 'the opt-in is for public conversations only');
     }
 
     private function assertNotFound(string $slug): void

@@ -151,7 +151,10 @@ final class AnonymousConversationCreator
      * Creates an anonymous conversation with the current published version
      * of a public agent (`POST /public/agents/{slug}/conversations`), origin
      * {@see Conversation::ORIGIN_PUBLIC}. Unlike {@see self::create()} the
-     * version may have MCP tools, and the agent's own call limit overrides
+     * version may have MCP tools (offered by the turns only with the agent's
+     * `publicMcpTools` and never from a restricted connection, see
+     * {@see \Dmstr\NeuronAiBundle\Conversation\TurnPersistence::offersMcpTools()}),
+     * and the agent's own call limit overrides
      * that of the policy ({@see AnonymousAccessPolicy::forPublicAgent()}).
      * A start counts as one call per agent and address, in the same window
      * as the questions.

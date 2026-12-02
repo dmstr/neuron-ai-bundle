@@ -855,6 +855,55 @@ final class VersionTurnMapperTest extends TestCase
     }
 
     /**
+     * An anonymous turn (public agent with MCP tools) leaves out the tools
+     * of restricted connections, `restricted: true` and every
+     * `client_credentials` connection, with a warning; a left-out terminal
+     * tool is not terminal. The path of a stale entry still names its
+     * `mcpTools` index, not its position among the tools built.
+     */
+    public function testRestrictedConnectionsAreLeftOutWithoutRestrictedTools(): void
+    {
+        $vault = new ApiConfiguration()
+            ->setName('vault')
+            ->setConfigJson(['type' => 'mcp', 'url' => 'https://vault.example.org/mcp', 'restricted' => true])
+            ->setActive(true);
+        $service = new ApiConfiguration()
+            ->setName('service')
+            ->setConfigJson(['type' => 'mcp', 'url' => 'https://service.example.org/mcp', 'auth_type' => 'client_credentials'])
+            ->setActive(true);
+        $this->catalogue[] = self::row($vault, 'secrets', ['type' => 'object']);
+        $this->catalogue[] = self::row($service, 'query', ['type' => 'object']);
+        $version = $this->version(['mcpTools' => [
+            ['connection' => $this->id($vault), 'name' => 'secrets', 'terminal' => true],
+            ['connection' => $this->id($this->tools), 'name' => 'search', 'terminal' => false],
+            ['connection' => $this->id($service), 'name' => 'query', 'terminal' => false],
+        ]]);
+        $extra = [$vault, $service];
+
+        $turn = $this->mapper(logger: $this->logger(), extraConnections: $extra)->map($version, withRestrictedMcpTools: false);
+
+        self::assertSame(['search'], array_map(static fn (ToolInterface $tool): string => $tool->getName(), $turn->tools));
+        self::assertSame(['tools'], $turn->mcpConnections);
+        self::assertSame([], $turn->terminalTools);
+        self::assertCount(2, $this->logged);
+        self::assertSame('warning', $this->logged[0][0]);
+        self::assertSame(['tool' => 'secrets', 'agent' => 'support', 'connection' => 'vault'], $this->logged[0][2]);
+        self::assertSame('query', $this->logged[1][2]['tool']);
+
+        // Control: an ordinary turn keeps them.
+        $turn = $this->mapper(extraConnections: $extra)->map($version);
+
+        self::assertSame(['secrets', 'search', 'query'], array_map(static fn (ToolInterface $tool): string => $tool->getName(), $turn->tools));
+
+        $e = $this->stale(fn () => $this->mapper(extraConnections: $extra)->map($this->version(['mcpTools' => [
+            ['connection' => $this->id($vault), 'name' => 'secrets', 'terminal' => false],
+            ['connection' => $this->id($this->tools), 'name' => 'broken', 'terminal' => false],
+        ]]), withRestrictedMcpTools: false));
+
+        self::assertSame('configuration/mcpTools/1/name', $e->path);
+    }
+
+    /**
      * A forward_jwt connection without the person's JWT (replay, batch
      * evaluation) builds only its read-only tools. The version's terminal
      * tools are limited to the tools built, so a dropped write tool is not

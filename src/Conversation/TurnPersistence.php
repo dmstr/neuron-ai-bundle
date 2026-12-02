@@ -243,7 +243,10 @@ final class TurnPersistence
      * to $logger when the version's `mcpTools` are dropped) is decided
      * before the version is mapped: for an anonymous conversation the
      * mapper skips `mcpTools` (no check, no tool, no MCP transport), so the
-     * configuration has no tools, MCP connections or terminal tools.
+     * configuration has no tools, MCP connections or terminal tools. A
+     * public conversation whose agent opted in to MCP tools gets them, but
+     * never those of a restricted connection
+     * ({@see \Dmstr\NeuronAiBundle\Mcp\McpConnectionRestriction}).
      *
      * The artifact tools are decided here too, under the lock: for a version
      * with `artifactTools`, {@see VersionTurnMapper::artifactAccessFor()}
@@ -273,7 +276,7 @@ final class TurnPersistence
         $withMcpTools = self::offersMcpTools($conversation, [] !== $agentConfiguration->mcpTools, $logger);
         $artifacts = $this->versionTurnMapper->artifactAccessFor($conversation, $agentConfiguration);
 
-        return $this->versionTurnMapper->map($version, $conversation->getVariables() ?? [], $conversation->getLanguage(), $maxToolCalls, $withMcpTools, $artifacts);
+        return $this->versionTurnMapper->map($version, $conversation->getVariables() ?? [], $conversation->getLanguage(), $maxToolCalls, $withMcpTools, $artifacts, withRestrictedMcpTools: !$conversation->isAnonymous());
     }
 
     /**
@@ -306,7 +309,10 @@ final class TurnPersistence
     /**
      * Whether a turn of $conversation may offer MCP tools: never for an
      * anonymous conversation, except one with a public agent
-     * ({@see Conversation::isPublicOrigin()}). The anonymous creation refuses releases with
+     * ({@see Conversation::isPublicOrigin()}) that opted in to MCP tools
+     * ({@see \Dmstr\NeuronAiBundle\Entity\Agent::isPublicMcpTools()}); even
+     * then the tools of restricted connections stay out
+     * ({@see agentConfigurationFor()}). The anonymous creation refuses releases with
      * MCP connections or an agent version with `mcpTools` (422); this is the
      * second line for a conversation row that carries connections anyway or
      * an agent version that was changed after the conversation was created.
@@ -315,9 +321,13 @@ final class TurnPersistence
      */
     public static function offersMcpTools(Conversation $conversation, bool $configured, ?LoggerInterface $logger = null): bool
     {
-        // A public agent's tools are released by switching the agent public.
-        if (!$conversation->isAnonymous() || $conversation->isPublicOrigin()) {
+        if (!$conversation->isAnonymous()) {
             return true;
+        }
+        if ($conversation->isPublicOrigin()) {
+            // Without the opt-in, a public agent with MCP tools is an
+            // ordinary configuration, not a fault: nothing to warn about.
+            return true === $conversation->getAgentVersion()?->getAgent()->isPublicMcpTools();
         }
         if ($configured) {
             $logger?->warning('MCP tools of anonymous conversation {conversation} were not offered: anonymous conversations cannot use MCP tools.', [
