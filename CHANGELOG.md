@@ -4,6 +4,14 @@
 
 All notable changes to this bundle. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/) and come from the Git tags.
 
+## [0.3.1] - 2026-12-02
+
+No action is needed on upgrade.
+
+### Fixed
+
+- Host application resources: the bundle prepended its resource directories to `api_platform.mapping.paths`. API Platform adds the application's default resource directories (`src/Entity`, `src/ApiResource`, `config/api_platform`) only while that list is empty, so an application that relied on these defaults lost all of its own API Platform resources, and their routes answered 404. The bundle no longer touches `api_platform.mapping.paths`: API Platform discovers `src/Entity` through the registered bundle, and the new compiler pass `DependencyInjection\ResourceClassDirectoriesPass` appends the bundle's other resource directories (`src/Anonymous`, and `src/Mcp/Server/Resource` with the knowledge base and dmstr/mcp-endpoint-bundle) to `api_platform.resource_class_directories`. The bundle's resources, routes and OpenAPI paths are unchanged. An application that added its own `api_platform.mapping.paths` as a workaround can keep or drop it.
+
 ## [0.3.0] - 2026-12-02
 
 ### Changed
