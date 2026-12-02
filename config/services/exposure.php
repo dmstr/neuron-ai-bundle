@@ -19,10 +19,12 @@ use Dmstr\NeuronAiBundle\Agent\VersionTurnMapper;
 use Dmstr\NeuronAiBundle\Conversation\ConversationReferences;
 use Dmstr\NeuronAiBundle\Conversation\ConversationTurnService;
 use Dmstr\NeuronAiBundle\Conversation\ProviderSelection;
+use Dmstr\NeuronAiBundle\Doctrine\AnonymousMessageExtension;
 use Dmstr\NeuronAiBundle\Doctrine\OwnedConversationExtension;
 use Dmstr\NeuronAiBundle\Doctrine\PublishedVersionExtension;
 use Dmstr\NeuronAiBundle\Mcp\McpConnectionResolver;
 use Dmstr\NeuronAiBundle\Security\ConversationVoter;
+use Dmstr\NeuronAiBundle\Serializer\AnonymousContextBuilder;
 use Dmstr\NeuronAiBundle\Serializer\MessagePayloadContextBuilder;
 use Dmstr\NeuronAiBundle\State\ConversationCreateProcessor;
 use Dmstr\NeuronAiBundle\Conversation\ConversationStarter;
@@ -112,6 +114,19 @@ return static function (ContainerConfigurator $container): void {
             service('security.authorization_checker'),
         ])
         ->tag('api_platform.state_provider');
+
+    // Capability-token visitors: only public message kinds and fields.
+    $services->set(AnonymousMessageExtension::class)
+        ->args([service('security.token_storage')])
+        ->tag('api_platform.doctrine.orm.query_extension.collection')
+        ->tag('api_platform.doctrine.orm.query_extension.item');
+
+    $services->set(AnonymousContextBuilder::class)
+        ->decorate('api_platform.serializer.context_builder', priority: -100)
+        ->args([
+            service('.inner'),
+            service('security.token_storage'),
+        ]);
 
     // message:payload on GET /messages/{id} for neuronai:conversation:read_payload.
     $services->set(MessagePayloadContextBuilder::class)

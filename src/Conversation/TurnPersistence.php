@@ -15,6 +15,7 @@ use Dmstr\NeuronAiBundle\Agent\TurnConfiguration;
 use Dmstr\NeuronAiBundle\Agent\VersionTurnMapper;
 use Dmstr\NeuronAiBundle\Anonymous\AnonymousAccessPolicy;
 use Dmstr\NeuronAiBundle\Anonymous\AnonymousAccessPolicyInterface;
+use Dmstr\NeuronAiBundle\Anonymous\AnonymousCreationRateLimiter;
 use Dmstr\NeuronAiBundle\Anonymous\ConversationCloser;
 use Dmstr\NeuronAiBundle\Anonymous\ConversationLimitException;
 use Dmstr\NeuronAiBundle\Entity\Conversation;
@@ -27,7 +28,9 @@ use Doctrine\ORM\EntityManagerInterface;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Bridge\Doctrine\Types\UuidType;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException;
+use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
 use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 
 /**
@@ -101,6 +104,7 @@ final class TurnPersistence
         private readonly ?AgentLimitDefaultsInterface $limitDefaults = null,
         private readonly ?int $maxToolCallsDefault = null,
         private readonly ?VersionTurnMapper $versionTurnMapper = null,
+        private readonly ?AnonymousCreationRateLimiter $publicCallRateLimiter = null,
     ) {
         $this->limitResolver = $limitResolver ?? new LimitResolver();
     }
@@ -146,7 +150,13 @@ final class TurnPersistence
             throw new UnprocessableEntityHttpException('Anonymous conversations do not accept a responseSchema.');
         }
         $policy = $this->anonymousPolicy?->current() ?? throw new ServiceUnavailableHttpException(null, 'Anonymous conversations are not configured.');
+        if ($conversation->isPublicOrigin()) {
+            $policy = $this->publicPolicy($conversation, $policy);
+        }
         $this->guardAnonymous($conversation, $policy);
+        if ($conversation->isPublicOrigin()) {
+            $this->countPublicTurn($conversation, $policy);
+        }
 
         return $policy;
     }
@@ -295,7 +305,8 @@ final class TurnPersistence
 
     /**
      * Whether a turn of $conversation may offer MCP tools: never for an
-     * anonymous conversation. The anonymous creation refuses releases with
+     * anonymous conversation, except one with a public agent
+     * ({@see Conversation::isPublicOrigin()}). The anonymous creation refuses releases with
      * MCP connections or an agent version with `mcpTools` (422); this is the
      * second line for a conversation row that carries connections anyway or
      * an agent version that was changed after the conversation was created.
@@ -304,7 +315,8 @@ final class TurnPersistence
      */
     public static function offersMcpTools(Conversation $conversation, bool $configured, ?LoggerInterface $logger = null): bool
     {
-        if (!$conversation->isAnonymous()) {
+        // A public agent's tools are released by switching the agent public.
+        if (!$conversation->isAnonymous() || $conversation->isPublicOrigin()) {
             return true;
         }
         if ($configured) {
@@ -461,6 +473,42 @@ final class TurnPersistence
         });
 
         $record->setStatus($status)->setError($error)->setContent($content)->setCloseReason(null);
+    }
+
+    /**
+     * The policy of a public conversation: the agent's own limits over the
+     * global ones. An agent that was switched off (or disabled) since the
+     * conversation started takes no further turns.
+     *
+     * @throws AccessDeniedHttpException when the agent is no longer public
+     */
+    private function publicPolicy(Conversation $conversation, AnonymousAccessPolicy $policy): AnonymousAccessPolicy
+    {
+        $agent = $conversation->getAgentVersion()?->getAgent();
+        if (null === $agent || !$agent->isEnabled() || !$agent->isPublicAccess()) {
+            throw new AccessDeniedHttpException('This agent is no longer public.');
+        }
+
+        return $policy->forPublicAgent($agent);
+    }
+
+    /**
+     * Counts one question of a public conversation as a call of the client
+     * address that started it, in the same window as the chat starts
+     * (429 with `Retry-After` when the hour is used up).
+     * Without a limit or limiter nothing is counted.
+     *
+     * @throws TooManyRequestsHttpException
+     */
+    private function countPublicTurn(Conversation $conversation, AnonymousAccessPolicy $policy): void
+    {
+        $addressHash = $conversation->getAddressHash();
+        if (null === $this->publicCallRateLimiter || null === $policy->publicCallsPerAddressAndHour || null === $addressHash) {
+            return;
+        }
+
+        $agentId = (string) $conversation->getAgentVersion()?->getAgent()->getId();
+        $this->publicCallRateLimiter->consume($agentId.':'.$addressHash, $policy->publicCallsPerAddressAndHour);
     }
 
     /**

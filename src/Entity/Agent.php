@@ -178,7 +178,8 @@ use Symfony\Component\Validator\Constraints as Assert;
 
         Related: the model comes from **ProviderModel** through a provider connection (**ApiConfiguration**), knowledge from **Collection**, tools from **McpTool**. Published versions are listed under **AgentVersion**, stored chats under **Conversation**.
         MD,
-    normalizationContext: ['groups' => [self::GROUP_READ]],
+    // Nulls are kept, so forms show every field, also the empty ones.
+    normalizationContext: ['groups' => [self::GROUP_READ], 'skip_null_values' => false],
     denormalizationContext: ['groups' => [self::GROUP_WRITE]],
     security: "is_granted('neuronai:agent:read')",
     order: ['name' => 'ASC'],
@@ -251,6 +252,37 @@ class Agent implements JsonSchemaProviderInterface
     #[Groups([self::GROUP_READ, self::GROUP_WRITE])]
     #[Gedmo\Versioned]
     private bool $enabled = true;
+
+    /**
+     * Public chat without login. On: any website or app can chat with this
+     * agent at `POST /public/agents/{slug}/conversations` (below the API base
+     * path), without credentials. Visitors see only the answer and its
+     * sources, never tool calls, reasoning or internal data. Everything the
+     * agent can reach (its collections and MCP tools) becomes public, so switch
+     * it on only for public content. Off (default): the address answers 404.
+     * Switching it off also stops chats that are already running.
+     */
+    #[ORM\Column(name: 'public_access', type: Types::BOOLEAN, options: ['default' => false])]
+    #[ApiProperty(openapiContext: ['title' => 'Public chat (no login)'])]
+    #[Groups([self::GROUP_READ, self::GROUP_WRITE])]
+    #[Gedmo\Versioned]
+    private bool $publicAccess = false;
+
+    /**
+     * Calls one visitor (one IP address) may make to this agent per hour:
+     * every new chat and every question counts as one call. Over the limit,
+     * the call answers 429 with `Retry-After` (seconds to wait). Meant as
+     * protection against scripts and floods, not to ration normal use, so set
+     * it well above what a person needs (several people behind one office
+     * address share it). Empty: the default of the anonymous conversations
+     * settings.
+     */
+    #[ORM\Column(type: Types::INTEGER, nullable: true)]
+    #[Assert\Positive]
+    #[ApiProperty(openapiContext: ['title' => 'Public: calls per visitor and hour'])]
+    #[Groups([self::GROUP_READ, self::GROUP_WRITE])]
+    #[Gedmo\Versioned]
+    private ?int $publicCallsPerAddressAndHour = null;
 
     /** The version conversations use; set by publish and rollback only. */
     #[ORM\ManyToOne(targetEntity: AgentVersion::class)]
@@ -413,6 +445,30 @@ class Agent implements JsonSchemaProviderInterface
     public function setEnabled(bool $enabled): self
     {
         $this->enabled = $enabled;
+
+        return $this;
+    }
+
+    public function isPublicAccess(): bool
+    {
+        return $this->publicAccess;
+    }
+
+    public function setPublicAccess(bool $publicAccess): self
+    {
+        $this->publicAccess = $publicAccess;
+
+        return $this;
+    }
+
+    public function getPublicCallsPerAddressAndHour(): ?int
+    {
+        return $this->publicCallsPerAddressAndHour;
+    }
+
+    public function setPublicCallsPerAddressAndHour(?int $publicCallsPerAddressAndHour): self
+    {
+        $this->publicCallsPerAddressAndHour = $publicCallsPerAddressAndHour;
 
         return $this;
     }

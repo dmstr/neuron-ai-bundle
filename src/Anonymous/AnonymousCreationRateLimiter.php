@@ -25,16 +25,24 @@ use Symfony\Component\RateLimiter\Storage\StorageInterface;
  *
  * A limit of 0 (creation disabled) must be handled by the caller: the
  * limiter rejects limits below 1.
+ *
+ * The same sliding window also counts the calls to a public agent per
+ * address, new chats and questions together ({@see self::PUBLIC_CALL_ID});
+ * that instance gets its own id and message.
  */
 final class AnonymousCreationRateLimiter
 {
     public const string ID = 'neuron_anonymous_creation';
+
+    public const string PUBLIC_CALL_ID = 'neuron_public_call';
 
     public const string INTERVAL = '1 hour';
 
     public function __construct(
         private readonly StorageInterface $storage,
         private readonly ?LockFactory $lockFactory = null,
+        private readonly string $id = self::ID,
+        private readonly string $message = 'Too many anonymous conversations were created from this address; try again later.',
     ) {
     }
 
@@ -56,7 +64,7 @@ final class AnonymousCreationRateLimiter
 
         $retryAfter = max(1, $rateLimit->getRetryAfter()->getTimestamp() - time());
 
-        throw new TooManyRequestsHttpException($retryAfter, 'Too many anonymous conversations were created from this address; try again later.');
+        throw new TooManyRequestsHttpException($retryAfter, $this->message);
     }
 
     /**
@@ -70,11 +78,11 @@ final class AnonymousCreationRateLimiter
     private function limiter(string $addressHash, int $limit): LimiterInterface
     {
         if ($limit < 1) {
-            throw new \InvalidArgumentException(\sprintf('The creation limit must be at least 1, got %d; a limit of 0 disables creation before the limiter.', $limit));
+            throw new \InvalidArgumentException(\sprintf('The limit must be at least 1, got %d; a limit of 0 disables creation before the limiter.', $limit));
         }
 
         $factory = new RateLimiterFactory(
-            ['id' => self::ID, 'policy' => 'sliding_window', 'limit' => $limit, 'interval' => self::INTERVAL],
+            ['id' => $this->id, 'policy' => 'sliding_window', 'limit' => $limit, 'interval' => self::INTERVAL],
             $this->storage,
             $this->lockFactory,
         );

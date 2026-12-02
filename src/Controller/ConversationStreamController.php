@@ -14,7 +14,9 @@ use Dmstr\NeuronAiBundle\Entity\Conversation;
 use Dmstr\NeuronAiBundle\Replay\ConversationReplayGuard;
 use Dmstr\NeuronAiBundle\Security\ConversationSecurity;
 use Dmstr\NeuronAiBundle\State\InputBodyValidator;
+use Dmstr\NeuronAiBundle\Stream\PublicStreamSink;
 use Dmstr\NeuronAiBundle\Stream\SseWriter;
+use Dmstr\NeuronAiBundle\Stream\StreamEventSinkInterface;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\ExpressionLanguage\Expression;
 use Symfony\Component\HttpFoundation\Request;
@@ -56,6 +58,10 @@ use Symfony\Component\Uid\Uuid;
  * `conversation_closed`, {@see ConversationReplayGuard}). The guard is
  * built from the entity manager unless one is injected, so the service
  * definition needs no extra argument.
+ *
+ * A public conversation ({@see Conversation::isPublicOrigin()}) streams
+ * through {@see PublicStreamSink}: no reasoning, tool events or retrieval
+ * internals.
  *
  * These are plain Symfony routes (bundle `config/routes.php`), not API
  * Platform operations: they do not appear in the OpenAPI document.
@@ -118,10 +124,12 @@ final class ConversationStreamController
             return $this->limitProblem($e);
         }
 
-        return new StreamedResponse(static function () use ($turn): void {
+        $public = $conversation->isPublicOrigin();
+
+        return new StreamedResponse(static function () use ($turn, $public): void {
             ignore_user_abort(true);
             set_time_limit(0);
-            $turn->run(new SseWriter());
+            $turn->run(self::writer($public));
         }, Response::HTTP_OK, self::STREAM_HEADERS);
     }
 
@@ -143,12 +151,22 @@ final class ConversationStreamController
         }
 
         $resumer = $this->resumer;
+        $public = $conversation->isPublicOrigin();
 
-        return new StreamedResponse(static function () use ($resumer, $conversation, $lastEventId): void {
+        return new StreamedResponse(static function () use ($resumer, $conversation, $lastEventId, $public): void {
             ignore_user_abort(true);
             set_time_limit(0);
-            $resumer->resume($conversation, $lastEventId, new SseWriter());
+            $resumer->resume($conversation, $lastEventId, self::writer($public));
         }, Response::HTTP_OK, self::STREAM_HEADERS);
+    }
+
+    /**
+     * The SSE writer of a response; a public conversation gets only the
+     * visitor-safe events ({@see PublicStreamSink}).
+     */
+    private static function writer(bool $public): StreamEventSinkInterface
+    {
+        return $public ? new PublicStreamSink(new SseWriter()) : new SseWriter();
     }
 
     /**

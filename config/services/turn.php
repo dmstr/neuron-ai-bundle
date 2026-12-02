@@ -168,6 +168,8 @@ return static function (ContainerConfigurator $container): void {
             param('dmstr_neuron_ai.turn.max_tool_calls_default'),
             '$versionTurnMapper' => service(VersionTurnMapper::class),
             '$gates' => service(TurnGates::class),
+            // Questions per address and hour of public conversations.
+            '$publicCallRateLimiter' => service('dmstr_neuron_ai.anonymous.public_call_rate_limiter'),
         ]);
 
     // --- Streaming turn -------------------------------------------------------
@@ -212,6 +214,8 @@ return static function (ContainerConfigurator $container): void {
             '$maxToolCallsDefault' => param('dmstr_neuron_ai.turn.max_tool_calls_default'),
             '$versionTurnMapper' => service(VersionTurnMapper::class),
             '$gates' => service(TurnGates::class),
+            // Questions per address and hour of public conversations.
+            '$publicCallRateLimiter' => service('dmstr_neuron_ai.anonymous.public_call_rate_limiter'),
         ]);
 
     // Resumption of a stream (GET /conversations/{id}/stream).

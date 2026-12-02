@@ -23,6 +23,7 @@ use Dmstr\NeuronAiBundle\Security\ConversationSecurity;
 use Dmstr\NeuronAiBundle\State\ConversationMessagesProvider;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
+use Dmstr\NeuronAiBundle\Stream\PublicStreamSink;
 use Symfony\Component\Serializer\Attribute\Groups;
 use Symfony\Component\Serializer\Attribute\SerializedName;
 use Symfony\Component\Uid\Uuid;
@@ -145,6 +146,14 @@ class Message
     public const string GROUP_READ = 'message:read';
     public const string GROUP_PAYLOAD = 'message:payload';
 
+    /**
+     * What a visitor of an anonymous conversation may read (capability
+     * token): the answer, its cited sources (public keys only), follow-ups
+     * and close reason; no provider, model, usage, tools, errors or
+     * retrieval internals ({@see \Dmstr\NeuronAiBundle\Serializer\AnonymousContextBuilder}).
+     */
+    public const string GROUP_PUBLIC = 'message:public';
+
     public const string SPEAKER_USER = 'user';
     public const string SPEAKER_ASSISTANT = 'assistant';
 
@@ -152,16 +161,16 @@ class Message
 
     #[ORM\Id]
     #[ORM\Column(type: 'uuid')]
-    #[Groups([self::GROUP_READ])]
+    #[Groups([self::GROUP_READ, self::GROUP_PUBLIC])]
     private Uuid $id;
 
     #[ORM\ManyToOne(targetEntity: Conversation::class)]
     #[ORM\JoinColumn(name: 'conversation_id', nullable: false, onDelete: 'CASCADE')]
-    #[Groups([self::GROUP_READ])]
+    #[Groups([self::GROUP_READ, self::GROUP_PUBLIC])]
     private Conversation $conversation;
 
     #[ORM\Column(type: Types::INTEGER)]
-    #[Groups([self::GROUP_READ])]
+    #[Groups([self::GROUP_READ, self::GROUP_PUBLIC])]
     private int $sequence;
 
     #[ORM\Column(type: Types::INTEGER)]
@@ -170,22 +179,22 @@ class Message
 
     /** `user` or `assistant`. */
     #[ORM\Column(type: Types::STRING, length: 16)]
-    #[Groups([self::GROUP_READ])]
+    #[Groups([self::GROUP_READ, self::GROUP_PUBLIC])]
     private string $role;
 
     /** One of {@see MessageKind::all()}. */
     #[ORM\Column(type: Types::STRING, length: 20)]
-    #[Groups([self::GROUP_READ])]
+    #[Groups([self::GROUP_READ, self::GROUP_PUBLIC])]
     private string $kind;
 
     /** One of {@see MessageStatus::all()}. */
     #[ORM\Column(type: Types::STRING, length: 16)]
-    #[Groups([self::GROUP_READ])]
+    #[Groups([self::GROUP_READ, self::GROUP_PUBLIC])]
     private string $status;
 
     #[ORM\Column(type: Types::TEXT, nullable: true)]
     #[ApiProperty(openapiContext: ['x-format' => 'textarea', 'x-grid' => ['columnsMd' => 12, 'newRow' => true]])]
-    #[Groups([self::GROUP_READ])]
+    #[Groups([self::GROUP_READ, self::GROUP_PUBLIC])]
     private ?string $content = null;
 
     #[ORM\Column(type: Types::STRING, length: 20, nullable: true)]
@@ -273,7 +282,7 @@ class Message
     private ?string $error = null;
 
     #[ORM\Column(type: Types::STRING, length: 20, nullable: true)]
-    #[Groups([self::GROUP_READ])]
+    #[Groups([self::GROUP_READ, self::GROUP_PUBLIC])]
     private ?string $closeReason = null;
 
     /**
@@ -287,7 +296,7 @@ class Message
      * Parsed answer of a schema turn (any JSON value).
      */
     #[ORM\Column(type: Types::JSON, nullable: true)]
-    #[Groups([self::GROUP_READ])]
+    #[Groups([self::GROUP_READ, self::GROUP_PUBLIC])]
     private mixed $structured = null;
 
     /**
@@ -312,7 +321,7 @@ class Message
      * @var list<string>|null
      */
     #[ORM\Column(type: Types::JSON, nullable: true)]
-    #[Groups([self::GROUP_READ])]
+    #[Groups([self::GROUP_READ, self::GROUP_PUBLIC])]
     private ?array $followUps = null;
 
     /**
@@ -323,7 +332,7 @@ class Message
     private ?array $providerPayload = null;
 
     #[ORM\Column(type: Types::DATETIMETZ_IMMUTABLE)]
-    #[Groups([self::GROUP_READ])]
+    #[Groups([self::GROUP_READ, self::GROUP_PUBLIC])]
     private \DateTimeImmutable $createdAt;
 
     public function __construct()
@@ -486,6 +495,26 @@ class Message
         $this->providerModel = $providerModel;
 
         return $this;
+    }
+
+    /**
+     * The sources with only the keys a visitor sees
+     * ({@see PublicStreamSink::SOURCE_KEYS}), same as the public stream.
+     *
+     * @return list<array<string, mixed>>|null
+     */
+    #[Groups([self::GROUP_PUBLIC])]
+    #[SerializedName('sources')]
+    public function getPublicSources(): ?array
+    {
+        if (null === $this->sources) {
+            return null;
+        }
+
+        return array_map(
+            static fn (mixed $source): array => \is_array($source) ? array_intersect_key($source, array_flip(PublicStreamSink::SOURCE_KEYS)) : [],
+            array_values($this->sources),
+        );
     }
 
     /**
