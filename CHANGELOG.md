@@ -4,6 +4,14 @@
 
 All notable changes to this bundle. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/) and come from the Git tags.
 
+## [0.3.2] - 2026-12-02
+
+No action is needed on upgrade.
+
+### Fixed
+
+- Disabled anonymous creation without an address hash key: `Anonymous\ClientAddressHasher` rejected an empty `anonymous.address_hash_key` in its constructor, so in a host that disables anonymous conversations (creation limit 0 in its `AnonymousAccessPolicy`) and therefore sets no key, the creation service could not be built and `POST /conversations/anonymous` answered 500 instead of the 403 of the disabled creation. The empty key is now rejected when an address is hashed, which the creation does only after the limit check; with creation enabled and an empty key the request still fails instead of hashing with a guessable key.
+
 ## [0.3.1] - 2026-12-02
 
 No action is needed on upgrade.
