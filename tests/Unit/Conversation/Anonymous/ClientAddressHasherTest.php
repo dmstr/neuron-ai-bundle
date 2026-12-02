@@ -37,17 +37,37 @@ final class ClientAddressHasherTest extends TestCase
         self::assertSame($hasher->hash('198.51.100.7'), $hasher->hash(" 198.51.100.7\n"));
     }
 
-    public function testEmptyKeyIsRejected(): void
+    public function testEmptyKeyIsRejectedWhenHashing(): void
     {
+        $hasher = new ClientAddressHasher('');
+
         $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('dmstr_neuron_ai.anonymous.address_hash_key');
+
+        $hasher->hash('198.51.100.7');
+    }
+
+    public function testBlankKeyIsRejectedWhenHashing(): void
+    {
+        $hasher = new ClientAddressHasher('   ');
+
+        $this->expectException(\InvalidArgumentException::class);
+
+        $hasher->hash('198.51.100.7');
+    }
+
+    /**
+     * A host that disables anonymous creation (creation limit 0) sets no
+     * key. The services that depend on the hasher must still be built, so
+     * the creation request reaches the 403 of the disabled creation
+     * (AnonymousConversationCreator checks the limit before it hashes).
+     */
+    public function testAnEmptyKeyDoesNotFailAtConstruction(): void
+    {
+        $this->expectNotToPerformAssertions();
 
         new ClientAddressHasher('');
     }
-
-    public function testBlankKeyIsRejected(): void
-    {
-        $this->expectException(\InvalidArgumentException::class);
-
-        new ClientAddressHasher('   ');
-    }
 }
+
+// - revised 2026-12-02 (empty key fails on hashing, not at construction)

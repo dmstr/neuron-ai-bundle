@@ -259,8 +259,9 @@ class DmstrNeuronAiBundle extends AbstractBundle
                     // and stored address hash). Independent of APP_SECRET.
                     // Usually an env placeholder, so emptiness is checked at
                     // runtime: an empty key makes anonymous creation fail
-                    // (Anonymous\ClientAddressHasher) instead of hashing with
-                    // a guessable key.
+                    // when the address is hashed (Anonymous\ClientAddressHasher)
+                    // instead of hashing with a guessable key. With anonymous
+                    // creation disabled (limit 0) no key is needed.
                     ->scalarNode('address_hash_key')->defaultValue('')->end()
                     // Cache pool holding the creation counters; shared by all
                     // php containers in production (e.g. Redis).
