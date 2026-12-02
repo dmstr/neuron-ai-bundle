@@ -4,9 +4,7 @@
 
 All notable changes to this bundle. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/) and come from the Git tags.
 
-## [Unreleased]
-
-Planned as 0.3.0.
+## [0.3.0] - 2026-12-02
 
 ### Changed
 
