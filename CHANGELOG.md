@@ -20,6 +20,9 @@ Upgrade: raise the constraint on this bundle and update the four dmstr bundles b
 
 - `dmstr/mcp-endpoint-bundle` 0.1.0, the latest release, requires `dmstr/openapi-json-schema-bundle` `^0.5` and cannot be installed together with this release. A host that serves the knowledge base as MCP tools through it stays on 0.4.0 until dmstr/mcp-endpoint-bundle allows `^0.6`; a host without it is not affected. The bundle's own `require-dev` still names `dmstr/mcp-endpoint-bundle` `^0.1`, so `composer install` in this repository does not resolve until that release exists.
 
+### Fixed
+- `ShareToken` (public conversations, since 0.4.0) no longer throws in its constructor when `anonymous.address_hash_key` is empty; the key is checked when a share is created or verified, like `ClientAddressHasher`. A host without the key and with anonymous creation switched off got a 500 instead of the 403 on `POST /conversations/anonymous`, because the container could not build the creation service.
+
 ## [0.4.0] - 2026-12-03
 
 Upgrade: run `doctrine:migrations:migrate` (`Version20261202120000`, three agent columns, both switches off for existing agents) and raise the constraint on this bundle to `^0.4`. A host that builds its own `AnonymousAccessPolicy` can pass `publicCallsPerAddressAndHour`; the argument is optional. Clients of anonymous conversations get fewer fields, see Changed.

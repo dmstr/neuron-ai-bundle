@@ -21,15 +21,15 @@ final class ShareToken
     private const string PATTERN = '/^sh_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.([A-Za-z0-9_-]{43})$/';
 
     /**
-     * @throws \InvalidArgumentException when the key is empty
+     * An empty key fails when a share is created or verified, not here: the
+     * service is built for every request of the anonymous and public routes,
+     * and a host with anonymous access switched off must answer those with
+     * 403, not with a 500 from the container.
      */
     public function __construct(
         #[\SensitiveParameter]
         private readonly string $key,
     ) {
-        if ('' === trim($key)) {
-            throw new \InvalidArgumentException('The share key of public conversations is empty (dmstr_neuron_ai.anonymous.address_hash_key).');
-        }
     }
 
     public function create(string $conversationId): string
@@ -51,8 +51,15 @@ final class ShareToken
         return hash_equals($this->mac($match[1]), $match[2]) ? $match[1] : null;
     }
 
+    /**
+     * @throws \InvalidArgumentException when the key is empty
+     */
     private function mac(string $id): string
     {
+        if ('' === trim($this->key)) {
+            throw new \InvalidArgumentException('The share key of public conversations is empty (dmstr_neuron_ai.anonymous.address_hash_key).');
+        }
+
         return rtrim(strtr(base64_encode(hash_hmac('sha256', 'share:'.$id, $this->key, true)), '+/', '-_'), '=');
     }
 }
