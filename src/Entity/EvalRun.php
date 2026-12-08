@@ -16,6 +16,7 @@ use ApiPlatform\Metadata\Link;
 use ApiPlatform\Metadata\Post;
 use ApiPlatform\OpenApi\Model\Operation as OpenApiOperation;
 use ApiPlatform\OpenApi\Model\Response as OpenApiResponse;
+use Dmstr\ApiPlatformUtils\Metadata\CustomAction;
 use Dmstr\NeuronAiBundle\Evaluation\Comparison\RunComparison;
 use Dmstr\NeuronAiBundle\Evaluation\EvalRunStatus;
 use Dmstr\NeuronAiBundle\Filter\UuidAwareSearchFilter;
@@ -90,6 +91,7 @@ use Symfony\Component\Validator\Constraints as Assert;
         ),
         new Post(
             uriTemplate: '/eval_runs/start',
+            extraProperties: [CustomAction::MARKER => true],
             status: 202,
             description: 'Starts a new evaluation run on the chosen agent version: every active question is asked in turn, each in its own conversation, and a result is recorded per question. The run is processed in the background (progress in **Job**), and its results appear under **EvalResult**. Optionally only the knowledge search is measured, without asking the agent.',
             openapi: new OpenApiOperation(
@@ -112,6 +114,7 @@ use Symfony\Component\Validator\Constraints as Assert;
         ),
         new Post(
             uriTemplate: '/eval_runs/{id}/cancel',
+            extraProperties: [CustomAction::MARKER => true],
             status: 200,
             description: 'Asks a pending or running evaluation run to stop. The run ends as cancelled after the current question; the remaining questions get no result.',
             openapi: new OpenApiOperation(
@@ -136,6 +139,7 @@ use Symfony\Component\Validator\Constraints as Assert;
         // the one API Platform uses for the IRI of a run.
         new Get(
             uriTemplate: '/eval_runs/{id}/compare/{baselineId}',
+            extraProperties: [CustomAction::MARKER => true],
             description: 'Compares this run with an earlier, completed run (the baseline) question by question: which verdicts and ratings got better or worse, which questions newly failed, changed or are missing. Questions that got worse are marked as regressions. Nothing is stored.',
             uriVariables: [
                 EvalRunCompareProvider::URI_VARIABLE_CANDIDATE => new Link(fromClass: self::class, identifiers: ['id']),

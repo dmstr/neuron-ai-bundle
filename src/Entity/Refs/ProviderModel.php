@@ -16,6 +16,7 @@ use ApiPlatform\Metadata\Post;
 use ApiPlatform\OpenApi\Model\Operation as OpenApiOperation;
 use ApiPlatform\OpenApi\Model\Response as OpenApiResponse;
 use Dmstr\ApiConfiguration\Entity\ApiConfiguration;
+use Dmstr\ApiPlatformUtils\Metadata\CustomAction;
 use Dmstr\NeuronAiBundle\Filter\CapabilityFilter;
 use Dmstr\NeuronAiBundle\Filter\ModelSearchFilter;
 use Dmstr\NeuronAiBundle\Filter\UuidAwareSearchFilter;
@@ -84,6 +85,7 @@ use Symfony\Component\Uid\Uuid;
         // the one API Platform uses for the IRI of a row.
         new Get(
             uriTemplate: '/provider_models/{id}/options_schema',
+            extraProperties: [CustomAction::MARKER => true],
             description: 'Returns the model options an agent may set for this model, such as temperature, maximum tokens or thinking, with the limits of the model. The agent form loads it after a model is chosen.',
             openapi: new OpenApiOperation(
                 tags: [OpenApiTag::CORE],
@@ -103,6 +105,7 @@ use Symfony\Component\Uid\Uuid;
         new GetCollection(),
         new Post(
             uriTemplate: '/provider_models/scan',
+            extraProperties: [CustomAction::MARKER => true],
             status: 201,
             description: 'Brings the model catalogue up to date with all active provider connections, or with one chosen connection: new models are added, changed ones updated and models that are no longer offered marked as unavailable; entries are never deleted, so agents and conversations that use a model keep their reference. The scan runs in the background; progress is shown in **Job**. If the same scan is already waiting or running, that one is shown instead of starting another.',
             openapi: new OpenApiOperation(
@@ -121,6 +124,7 @@ use Symfony\Component\Uid\Uuid;
         ),
         new Post(
             uriTemplate: '/provider_models/{id}/sync',
+            extraProperties: [CustomAction::MARKER => true],
             status: 200,
             description: 'Describes this model afresh from its provider connection: capabilities, context length and listing details. If the connection no longer offers the model, the entry is marked as unavailable; if the connection cannot be reached, the entry stays as it is and shows the error. Not possible while a scan of the same connection is running.',
             openapi: new OpenApiOperation(

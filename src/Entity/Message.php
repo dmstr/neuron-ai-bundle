@@ -14,6 +14,7 @@ use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\Link;
 use ApiPlatform\OpenApi\Model\Operation as OpenApiOperation;
+use Dmstr\ApiPlatformUtils\Metadata\CustomAction;
 use Dmstr\NeuronAiBundle\Conversation\MessageKind;
 use Dmstr\NeuronAiBundle\Conversation\MessageStatus;
 use Dmstr\NeuronAiBundle\Entity\Refs\ProviderModel;
@@ -118,6 +119,7 @@ use Symfony\Component\Uid\Uuid;
         ),
         new GetCollection(
             uriTemplate: '/conversations/{conversationId}/messages',
+            extraProperties: [CustomAction::MARKER => true],
             description: 'Lists the messages of one conversation in their order. Visitors of an anonymous conversation can read its messages with their access token.',
             uriVariables: [
                 'conversationId' => new Link(fromClass: Conversation::class, toProperty: 'conversation'),

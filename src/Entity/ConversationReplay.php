@@ -12,6 +12,7 @@ use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\Post;
 use ApiPlatform\OpenApi\Model\Operation as OpenApiOperation;
 use ApiPlatform\OpenApi\Model\Response as OpenApiResponse;
+use Dmstr\ApiPlatformUtils\Metadata\CustomAction;
 use Dmstr\NeuronAiBundle\OpenApi\OpenApiTag;
 use Dmstr\NeuronAiBundle\Replay\ConversationReplayStatus;
 use Dmstr\NeuronAiBundle\Security\ConversationSecurity;
@@ -75,6 +76,7 @@ use Symfony\Component\Uid\Uuid;
     operations: [
         new Get(
             uriTemplate: '/conversations/{id}/replay_run',
+            extraProperties: [CustomAction::MARKER => true],
             description: 'Shows the replay that produced this replay conversation: its source, target version, status and progress.',
             openapi: new OpenApiOperation(
                 tags: [OpenApiTag::AGENTS],
@@ -85,6 +87,7 @@ use Symfony\Component\Uid\Uuid;
         ),
         new Post(
             uriTemplate: '/conversations/{id}/replay_run/cancel',
+            extraProperties: [CustomAction::MARKER => true],
             status: 200,
             description: 'Stops a pending or running replay: the turn in progress is completed, the remaining messages are not replayed, and the replay ends as cancelled. A replay that has already ended cannot be cancelled.',
             openapi: new OpenApiOperation(
