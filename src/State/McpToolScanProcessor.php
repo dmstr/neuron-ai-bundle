@@ -23,12 +23,13 @@ use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
  * `POST /refs/mcp_tools/scan`: validates the body and queues a job of type
  * `mcp_tool_scan`.
  *
- * The platform's JobQueueService validates only against schemas below the
- * app's own entity directory, so it cannot see the bundle's
- * `Entity/Refs/McpTool/scan.input.json` and would accept any body. This
- * processor therefore validates the raw body itself against the operation's
- * input schema from the resolver chain (the same schema the OpenAPI document
- * shows) and resolves the optional connection before a job exists:
+ * The job queue validates the job input, not the request body: the body may
+ * name the connection by IRI, UUID prefix or name, the job input carries its
+ * full UUID. This processor therefore validates the raw body itself against
+ * the operation's input schema from the resolver chain (the same schema the
+ * OpenAPI document shows) and resolves the optional connection before a job
+ * exists; JobQueueService then checks the job input against the same
+ * `Entity/Refs/McpTool/scan.input.json`:
  *  - malformed JSON: 400;
  *  - schema violation (e.g. an unknown property): 422;
  *  - unknown, inactive, ambiguous or non-`mcp` connection: 422.

@@ -35,6 +35,9 @@
     </extensions>
     <php>
         <ini name="error_reporting" value="-1"/>
+        <!-- The integration suite needs more than PHP's default 128M (the
+             OpenAPI document is built and filtered per caller) -->
+        <ini name="memory_limit" value="512M"/>
         <server name="APP_ENV" value="test"/>
         <server name="KERNEL_CLASS" value="Dmstr\NeuronAiBundle\Tests\Kernel\TestKernel"/>
         <server name="SHELL_VERBOSITY" value="-1"/>
@@ -51,7 +54,10 @@
          a host application's suite: test code that reads a key the response
          left out (null values are not serialized) is not an issue of the
          bundle -->
-    <source restrictNotices="true" restrictWarnings="true">
+    <!-- Deprecations that third-party code raises in third-party code
+         (e.g. PHP 8.5 deprecations inside a dependency) do not fail the
+         run; deprecations raised in or through src/ still do -->
+    <source restrictNotices="true" restrictWarnings="true" ignoreIndirectDeprecations="true">
         <include>
             <directory>src</directory>
         </include>

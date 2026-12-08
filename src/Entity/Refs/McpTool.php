@@ -14,6 +14,7 @@ use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\Post;
 use ApiPlatform\OpenApi\Model\Operation as OpenApiOperation;
 use Dmstr\ApiConfiguration\Entity\ApiConfiguration;
+use Dmstr\ApiPlatformUtils\Metadata\CustomAction;
 use Dmstr\NeuronAiBundle\Filter\UuidAwareSearchFilter;
 use Dmstr\NeuronAiBundle\OpenApi\OpenApiTag;
 use Dmstr\NeuronAiBundle\State\McpToolScanProcessor;
@@ -55,6 +56,7 @@ use Symfony\Component\Uid\Uuid;
         new GetCollection(),
         new Post(
             uriTemplate: '/mcp_tools/scan',
+            extraProperties: [CustomAction::MARKER => true],
             status: 201,
             description: 'Brings the tool catalogue up to date with all active MCP connections, or with one chosen connection: new tools are added, changed ones updated and tools that are no longer offered removed. The scan runs in the background; progress is shown in **Job**.',
             openapi: new OpenApiOperation(
@@ -73,6 +75,7 @@ use Symfony\Component\Uid\Uuid;
         ),
         new Post(
             uriTemplate: '/mcp_tools/{id}/sync',
+            extraProperties: [CustomAction::MARKER => true],
             status: 200,
             description: 'Refreshes the description and input of this tool from its MCP server right away. If the server no longer offers the tool, the entry stays and shows the error; removing it is left to the scan.',
             openapi: new OpenApiOperation(

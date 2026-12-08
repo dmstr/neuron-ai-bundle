@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace Dmstr\NeuronAiBundle\Tests\Integration\Conversation;
 
 use ApiPlatform\Symfony\Bundle\Test\ApiTestCase;
+use Dmstr\NeuronAiBundle\Entity\Conversation;
 use Dmstr\NeuronAiBundle\Tests\Kernel\TestDatabase;
 use PHPUnit\Framework\Attributes\Group;
 
@@ -16,8 +17,9 @@ use PHPUnit\Framework\Attributes\Group;
  * of `Entity/Conversation/turn.input.json`, the filters of both lists, no
  * update operations, and no `providerPayload` in any message schema (the
  * payload group is added at runtime on the item GET only). The Hydra
- * documentation types the sub-resource list `schema:Action` by the URI
- * heuristic of api-platform-utils; only its presence is asserted.
+ * documentation types the turn action and the sub-resource list of the
+ * messages `schema:Action`, because both carry the `custom_action` marker of
+ * api-platform-utils (>= 0.8 classifies by the marker only).
  *
  * The cancel action `conversation_cancel` is a POST without a
  * request body; the streaming and resume routes are classic controller
@@ -167,6 +169,43 @@ final class DiscoveryTest extends ApiTestCase
         );
         self::assertContains('content', $properties);
         self::assertNotContains('providerPayload', $properties);
+    }
+
+    public function testHydraDocumentationTypesMarkedOperationsAsActions(): void
+    {
+        $response = static::createClient()->request('GET', '/api/docs.jsonld', ['headers' => ['Accept' => 'application/ld+json']]);
+        self::assertResponseIsSuccessful();
+
+        $types = self::operationTypes($response->toArray());
+
+        foreach ([Conversation::OPERATION_TURN, Conversation::OPERATION_CANCEL, Conversation::OPERATION_REPLAY] as $name) {
+            self::assertArrayHasKey($name, $types, $name);
+            self::assertContains('schema:Action', $types[$name], $name);
+            self::assertNotContains('schema:CreateAction', $types[$name], $name);
+        }
+    }
+
+    /**
+     * The `@type` list of every documented Hydra operation with a title,
+     * by title, wherever it sits in the document.
+     *
+     * @param array<mixed> $node
+     *
+     * @return array<string, list<string>>
+     */
+    private static function operationTypes(array $node): array
+    {
+        $types = [];
+        if (\is_string($node['hydra:title'] ?? null) && isset($node['hydra:method'])) {
+            $types[$node['hydra:title']] = array_values((array) ($node['@type'] ?? []));
+        }
+        foreach ($node as $child) {
+            if (\is_array($child)) {
+                $types += self::operationTypes($child);
+            }
+        }
+
+        return $types;
     }
 
     /**

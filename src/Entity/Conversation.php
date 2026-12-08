@@ -19,6 +19,7 @@ use ApiPlatform\Metadata\Post;
 use ApiPlatform\OpenApi\Model\Operation as OpenApiOperation;
 use ApiPlatform\OpenApi\Model\Response as OpenApiResponse;
 use Dmstr\ApiConfiguration\Entity\ApiConfiguration;
+use Dmstr\ApiPlatformUtils\Metadata\CustomAction;
 use Dmstr\NeuronAiBundle\Anonymous\AnonymousConversationResult;
 use Dmstr\NeuronAiBundle\Conversation\ConversationStatus;
 use Dmstr\NeuronAiBundle\Entity\Refs\ProviderModel;
@@ -165,6 +166,7 @@ use Symfony\Component\Validator\Constraints as Assert;
         ),
         new Post(
             uriTemplate: '/conversations/anonymous',
+            extraProperties: [CustomAction::MARKER => true],
             status: 201,
             description: 'Creates a conversation for a visitor without an account, with the setup the operator released for anonymous use: a fixed configuration or the current version of a released agent. The answer contains an access token that is shown only once and gives access to exactly this conversation. Anonymous conversations are limited in turns, tokens and lifetime and are closed when a limit is reached.',
             openapi: new OpenApiOperation(
@@ -183,6 +185,7 @@ use Symfony\Component\Validator\Constraints as Assert;
         ),
         new Post(
             uriTemplate: '/public/agents/{slug}/conversations',
+            extraProperties: [CustomAction::MARKER => true],
             uriVariables: [PublicAgentConversationCreateProcessor::URI_VARIABLE => new Link(fromClass: Agent::class, identifiers: ['slug'])],
             status: 201,
             description: 'Creates a conversation for a visitor without an account with an agent the operator switched to public.',
@@ -210,6 +213,7 @@ use Symfony\Component\Validator\Constraints as Assert;
         ),
         new Post(
             uriTemplate: '/conversations/{id}/messages',
+            extraProperties: [CustomAction::MARKER => true],
             status: 201,
             description: 'Sends a user message and runs one turn: the model answers with the conversation\'s history, knowledge collections and tools, and the final answer is returned. Every message of the turn, including tool calls, is stored and listed under **Message**. A closed conversation, or one that has reached its limits, accepts no further turns.',
             openapi: new OpenApiOperation(
@@ -230,6 +234,7 @@ use Symfony\Component\Validator\Constraints as Assert;
         ),
         new Post(
             uriTemplate: '/conversations/{id}/replay',
+            extraProperties: [CustomAction::MARKER => true],
             status: 202,
             description: 'Replays the user messages of this conversation on a chosen agent version, as the turns of a new conversation, for example to compare the answers of another version. The replay runs in the background; its progress is shown in **ConversationReplay** and **Job**. Tools run live again, so MCP tools that change data act a second time.',
             openapi: new OpenApiOperation(
@@ -253,6 +258,7 @@ use Symfony\Component\Validator\Constraints as Assert;
         ),
         new Post(
             uriTemplate: '/conversations/{id}/cancel',
+            extraProperties: [CustomAction::MARKER => true],
             status: 200,
             description: 'Asks the turn that is currently running to stop; it ends with the partial answer kept. Without a running turn, nothing changes.',
             openapi: new OpenApiOperation(

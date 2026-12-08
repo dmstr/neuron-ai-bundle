@@ -18,6 +18,7 @@ use Dmstr\NeuronAiBundle\State\CollectionReindexProcessor;
 use Dmstr\NeuronAiBundle\Testing\ProviderConnectionFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\ReindexTestTrait;
 use Dmstr\OpenApiJsonSchema\Service\ChainInputSchemaResolver;
+use Dmstr\OpenApiJsonSchema\Service\InputSchemaValidator;
 use Dmstr\OpenApiJsonSchema\Service\OperationInputSchemaResolver;
 use Dmstr\SymfonyJobQueue\Entity\Job;
 use Dmstr\SymfonyJobQueue\Message\JobMessage;
@@ -257,7 +258,7 @@ final class CollectionReindexProcessorTest extends TestCase
         return new CollectionReindexProcessor(
             self::chain(),
             $this->reindexer($this->source([])),
-            new JobQueueService($entityManager, $bus, new OperationInputSchemaResolver([], [])),
+            new JobQueueService($entityManager, $bus, new InputSchemaValidator(self::chain())),
             $entityManager,
             $this->providerModelResolver([
                 $this->entry('nomic-embed-text'),

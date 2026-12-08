@@ -37,8 +37,9 @@ use Symfony\Component\Validator\ConstraintViolationList;
  * ({@see \Dmstr\NeuronAiBundle\JobProcessor\CollectionReindexJobProcessor}).
  *
  * The body is validated against `Entity/Collection/reindex.input.json` from
- * the resolver chain, like {@see McpToolScanProcessor} does and for the same
- * reason (the job queue's own validation cannot see the bundle's schemas):
+ * the resolver chain, like {@see McpToolScanProcessor} does (the job input is
+ * not the request body and is queued without an operation name, so the job
+ * queue does not validate it):
  *  - malformed JSON: 400;
  *  - `connection` (removed, the entry names the connection): 422 with the
  *    violation at `connection` ({@see CONNECTION_REMOVED});

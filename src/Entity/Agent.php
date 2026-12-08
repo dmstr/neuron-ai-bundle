@@ -15,6 +15,7 @@ use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\Patch;
 use ApiPlatform\Metadata\Post;
 use ApiPlatform\OpenApi\Model\Operation as OpenApiOperation;
+use Dmstr\ApiPlatformUtils\Metadata\CustomAction;
 use Dmstr\NeuronAiBundle\Chat\AgentChatResult;
 use Dmstr\NeuronAiBundle\Entity\Refs\ProviderModel;
 use Dmstr\NeuronAiBundle\Filter\CollectionSearchFilter;
@@ -112,6 +113,7 @@ use Symfony\Component\Validator\Constraints as Assert;
         ),
         new Post(
             uriTemplate: '/agents/{id}/publish',
+            extraProperties: [CustomAction::MARKER => true],
             status: 201,
             description: 'Publishes the candidate as the next version of the agent. Everything it refers to is checked first: the model (with its provider connection), collections and MCP tools must exist and be active. The new version becomes the current one, and new chats use it from now on.',
             openapi: new OpenApiOperation(
@@ -132,6 +134,7 @@ use Symfony\Component\Validator\Constraints as Assert;
         ),
         new Post(
             uriTemplate: '/agents/{id}/rollback',
+            extraProperties: [CustomAction::MARKER => true],
             status: 200,
             description: 'Makes an earlier version of this agent the current one again, for example to undo a publish. No version is changed; the versions to choose from are listed under **AgentVersion**.',
             openapi: new OpenApiOperation(
@@ -150,6 +153,7 @@ use Symfony\Component\Validator\Constraints as Assert;
         ),
         new Post(
             uriTemplate: '/agents/{id}/chat',
+            extraProperties: [CustomAction::MARKER => true],
             status: 200,
             description: 'Sends messages to the agent and returns its answer, based on the current published version, or with `target: candidate` on a preview of its current candidate. Nothing is stored: the client sends the previous messages along with each turn. A chat with stored history is a **Conversation**.',
             openapi: new OpenApiOperation(

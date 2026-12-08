@@ -17,6 +17,7 @@ use ApiPlatform\Metadata\Post;
 use ApiPlatform\Metadata\Put;
 use ApiPlatform\OpenApi\Model\Operation as OpenApiOperation;
 use Dmstr\ApiConfiguration\Entity\ApiConfiguration;
+use Dmstr\ApiPlatformUtils\Metadata\CustomAction;
 use Dmstr\NeuronAiBundle\Entity\Refs\ProviderModel;
 use Dmstr\NeuronAiBundle\Filter\CollectionSearchFilter;
 use Dmstr\NeuronAiBundle\Filter\UuidAwareSearchFilter;
@@ -126,6 +127,7 @@ use Symfony\Component\Validator\Constraints as Assert;
         new Delete(security: "is_granted('neuronai:collection:write')", processor: CollectionDeleteProcessor::class),
         new Post(
             uriTemplate: '/collections/{id}/reindex',
+            extraProperties: [CustomAction::MARKER => true],
             status: 201,
             description: 'Switches the collection to another embedding model from the model catalogue, which may be on another provider connection. A background job re-embeds every document; searches keep using the current model until all documents succeeded, then the collection switches over and the old vectors are removed. Progress is shown in **Job**; a failed reindex is resumed by starting it again with the same model.',
             openapi: new OpenApiOperation(
@@ -145,6 +147,7 @@ use Symfony\Component\Validator\Constraints as Assert;
         ),
         new Post(
             uriTemplate: '/collections/{id}/reindex/cancel',
+            extraProperties: [CustomAction::MARKER => true],
             status: 200,
             description: 'Cancels the pending reindex: the target model and the vectors already computed for it are dropped, and the collection keeps its current model and connection. A reindex job that is still running ends without switching over.',
             openapi: new OpenApiOperation(
@@ -163,6 +166,7 @@ use Symfony\Component\Validator\Constraints as Assert;
         ),
         new Post(
             uriTemplate: '/collections/{id}/lock',
+            extraProperties: [CustomAction::MARKER => true],
             status: 200,
             description: 'Locks the collection: it can no longer be changed or deleted, and no documents or chunks can be added to, changed in or removed from it, until someone with the unlock permission unlocks it. Searches keep working.',
             openapi: new OpenApiOperation(
@@ -181,6 +185,7 @@ use Symfony\Component\Validator\Constraints as Assert;
         ),
         new Post(
             uriTemplate: '/collections/{id}/unlock',
+            extraProperties: [CustomAction::MARKER => true],
             status: 200,
             description: 'Unlocks a locked collection, so it and its content can be changed again. Needs the separate unlock permission, which administrators do not hold by default.',
             openapi: new OpenApiOperation(

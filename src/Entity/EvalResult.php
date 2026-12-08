@@ -16,6 +16,7 @@ use ApiPlatform\Metadata\Post;
 use ApiPlatform\OpenApi\Model\Operation as OpenApiOperation;
 use ApiPlatform\OpenApi\Model\RequestBody as OpenApiRequestBody;
 use ApiPlatform\OpenApi\Model\Response as OpenApiResponse;
+use Dmstr\ApiPlatformUtils\Metadata\CustomAction;
 use Dmstr\NeuronAiBundle\Evaluation\EvalResultSource;
 use Dmstr\NeuronAiBundle\Evaluation\EvalResultStatus;
 use Dmstr\NeuronAiBundle\Evaluation\RetrievalMeasurement;
@@ -92,6 +93,7 @@ use Symfony\Component\Validator\Constraints as Assert;
         ),
         new Post(
             uriTemplate: '/eval_results/{id}/evaluate',
+            extraProperties: [CustomAction::MARKER => true],
             status: 202,
             description: 'Asks the AI judge to compare the answer of this result with the expected answer. The judge works in the background (progress in **Job**) and stores its verdict, reasoning and improvement suggestions as a new **Evaluation**, which becomes the latest evaluation of the result. Only completed results whose conversation still exists can be evaluated.',
             openapi: new OpenApiOperation(
@@ -115,6 +117,7 @@ use Symfony\Component\Validator\Constraints as Assert;
         ),
         new Post(
             uriTemplate: '/eval_results/{id}/rate',
+            extraProperties: [CustomAction::MARKER => true],
             status: 200,
             description: 'Stores your own rating of this result. The form of the rating is defined by the operator\'s rating schema; a new rating replaces the previous one and records who rated and when.',
             openapi: new OpenApiOperation(
