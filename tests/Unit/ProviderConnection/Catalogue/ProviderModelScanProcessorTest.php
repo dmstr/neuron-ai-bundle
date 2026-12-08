@@ -17,6 +17,7 @@ use Dmstr\NeuronAiBundle\Provider\ProviderModelScanQueue;
 use Dmstr\NeuronAiBundle\State\InputBodyValidator;
 use Dmstr\NeuronAiBundle\State\ProviderModelScanProcessor;
 use Dmstr\NeuronAiBundle\Tests\Support\InMemoryProviderCatalogueTrait;
+use Dmstr\OpenApiJsonSchema\Service\InputSchemaValidator;
 use Dmstr\OpenApiJsonSchema\Service\OperationInputSchemaResolver;
 use Dmstr\SymfonyJobQueue\Entity\Job;
 use Dmstr\SymfonyJobQueue\Message\JobMessage;
@@ -216,9 +217,10 @@ final class ProviderModelScanProcessorTest extends TestCase
         return new ProviderModelScanProcessor(
             new InputBodyValidator(self::resolver()),
             new ProviderConnectionResolver($entityManager, $iriConverter, $uuidResolver),
-            // The core's resolver instance: it does not know the bundle's
-            // schema, exactly as in a host application.
-            new ProviderModelScanQueue(new JobQueueService($entityManager, $bus, new OperationInputSchemaResolver([], [])), $entityManager),
+            // The job queue validates the job input through the resolver
+            // chain of the host, which holds the bundle's resolvers, so it
+            // checks the job input against the same scan schema.
+            new ProviderModelScanQueue(new JobQueueService($entityManager, $bus, new InputSchemaValidator(self::resolver())), $entityManager),
         );
     }
 

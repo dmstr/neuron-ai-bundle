@@ -14,6 +14,7 @@ use Dmstr\NeuronAiBundle\Provider\ProviderModelScanQueue;
 use Dmstr\NeuronAiBundle\State\ProviderConnectionScanTrigger;
 use Dmstr\NeuronAiBundle\Testing\ProviderConnectionFixtures;
 use Dmstr\NeuronAiBundle\Tests\Support\InMemoryProviderCatalogueTrait;
+use Dmstr\OpenApiJsonSchema\Service\InputSchemaValidator;
 use Dmstr\OpenApiJsonSchema\Service\OperationInputSchemaResolver;
 use Dmstr\SymfonyJobQueue\Service\JobQueueService;
 use PHPUnit\Framework\TestCase;
@@ -30,6 +31,8 @@ use Symfony\Component\Messenger\MessageBusInterface;
 final class ProviderConnectionScanTriggerTest extends TestCase
 {
     use InMemoryProviderCatalogueTrait;
+
+    private const string ENTITY_ROOT = __DIR__.'/../../../../src/Entity';
 
     private bool $failQueue = false;
 
@@ -187,7 +190,9 @@ final class ProviderConnectionScanTriggerTest extends TestCase
 
         return new ProviderConnectionScanTrigger(
             $inner,
-            new ProviderModelScanQueue(new JobQueueService($entityManager, $bus, new OperationInputSchemaResolver([], [])), $entityManager),
+            // The job queue validates the job input against the bundle's
+            // scan schema, as through the resolver chain of a host.
+            new ProviderModelScanQueue(new JobQueueService($entityManager, $bus, new InputSchemaValidator(new OperationInputSchemaResolver([], [[self::ENTITY_ROOT, 'Dmstr\\NeuronAiBundle\\Entity']]))), $entityManager),
             $logger,
         );
     }

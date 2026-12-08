@@ -18,12 +18,13 @@ use Symfony\Component\HttpFoundation\Request;
  * `POST /refs/provider_models/scan`: validates the body and queues a job of
  * type `provider_model_scan` through {@see ProviderModelScanQueue}.
  *
- * The job queue validates only against schemas below the app's own entity
- * directory, so the body is validated here against the bundle's
+ * The job queue validates the job input, not the request body, so the body
+ * is validated here against the bundle's
  * `Entity/Refs/ProviderModel/scan.input.json` ({@see InputBodyValidator}:
  * malformed JSON 400, schema violation 422), and the optional connection
  * is resolved before a job exists (unknown, inactive, ambiguous or
- * non-provider connection: 422).
+ * non-provider connection: 422); JobQueueService then checks the job
+ * input, which carries the connection's full UUID, against the same schema.
  *
  * The job input is `{}` (all active provider connections) or
  * `{"apiConfiguration": "<connection uuid>"}`. While a `pending` or

@@ -14,6 +14,7 @@ use Dmstr\NeuronAiBundle\Mcp\McpConnectionResolver;
 use Dmstr\NeuronAiBundle\State\McpToolScanProcessor;
 use Dmstr\NeuronAiBundle\Tests\Support\InMemoryCatalogueTrait;
 use Dmstr\OpenApiJsonSchema\Service\ChainInputSchemaResolver;
+use Dmstr\OpenApiJsonSchema\Service\InputSchemaValidator;
 use Dmstr\OpenApiJsonSchema\Service\OperationInputSchemaResolver;
 use Dmstr\SymfonyJobQueue\Entity\Job;
 use Dmstr\SymfonyJobQueue\Message\JobMessage;
@@ -201,9 +202,10 @@ final class McpToolScanProcessorTest extends TestCase
         return new McpToolScanProcessor(
             self::chain(),
             new McpConnectionResolver($entityManager, $iriConverter, $uuidResolver),
-            // The core's resolver instance: it does not know the bundle's
-            // schema, exactly as in a host application.
-            new JobQueueService($entityManager, $bus, new OperationInputSchemaResolver([], [])),
+            // The job queue validates the job input through the resolver
+            // chain of the host, which holds the bundle's resolver, so it
+            // checks the job input against the same scan schema.
+            new JobQueueService($entityManager, $bus, new InputSchemaValidator(self::chain())),
         );
     }
 
