@@ -22,6 +22,8 @@ use Dmstr\NeuronAiBundle\Retrieval\NeighbourSourceInterface;
 use Dmstr\NeuronAiBundle\Testing\FakeProviderFactory;
 use Dmstr\NeuronAiBundle\Testing\ProviderConnectionFixtures;
 use Doctrine\ORM\EntityManagerInterface;
+use NeuronAI\Chat\Messages\ContentBlocks\TextContent;
+use NeuronAI\Chat\Messages\SystemMessage;
 use NeuronAI\RAG\Document;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -84,16 +86,23 @@ final class ContextShapingTest extends TestCase
     {
         $context = [new ContextChunk(content: 'Inhalt', score: 1.0, filename: 'a.md')];
         $runner = new TurnRunner(new FakeProviderFactory($this->registry), new StructuredAnswerValidator());
-        $instructions = new \ReflectionMethod(TurnRunner::class, 'instructions');
+        $method = new \ReflectionMethod(TurnRunner::class, 'instructions');
+        // The system prompt is one text block.
+        $instructions = static function (TurnRequest $request) use ($method, $runner): array {
+            $prompt = $method->invoke($runner, $request);
+            self::assertInstanceOf(SystemMessage::class, $prompt);
+
+            return array_map(static fn (TextContent $block): string => $block->content, $prompt->getContentBlocks());
+        };
 
         $legacy = new TurnRequest('anthropic', 'model', 'Frage', context: $context, instructions: 'Du bist hilfreich.');
         self::assertSame(ContextRetriever::LEGACY_INSTRUCTION, $legacy->contextInstruction);
-        self::assertSame("Du bist hilfreich.\n\n".ContextRetriever::instructionsFor($context), $instructions->invoke($runner, $legacy));
+        self::assertSame(["Du bist hilfreich.\n\n".ContextRetriever::instructionsFor($context)], $instructions($legacy));
 
         $request = new TurnRequest('anthropic', 'model', 'Frage', instructions: 'Du bist hilfreich.', contextInstruction: 'Only from the context.');
         $request = $request->withContext($context);
         self::assertSame('Only from the context.', $request->contextInstruction);
-        self::assertSame("Du bist hilfreich.\n\nOnly from the context.\n\n<context>\n[1] (a.md)\nInhalt\n</context>", $instructions->invoke($runner, $request));
+        self::assertSame(["Du bist hilfreich.\n\nOnly from the context.\n\n<context>\n[1] (a.md)\nInhalt\n</context>"], $instructions($request));
     }
 
     public function testCapWithoutLimitsIsTheBundleCap(): void
