@@ -22,7 +22,9 @@ use Dmstr\NeuronAiBundle\Testing\ToolChoiceRequestRecord;
 use NeuronAI\Chat\Messages\ContentBlocks\ContentBlockInterface;
 use NeuronAI\Chat\Messages\ContentBlocks\TextContent;
 use NeuronAI\Chat\Messages\SystemMessage;
+use NeuronAI\Chat\Messages\Message;
 use NeuronAI\Tools\Toolkits\AbstractToolkit;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -31,7 +33,11 @@ use PHPUnit\Framework\TestCase;
  * caller instructions, retrieved context and response schema, without
  * any of them (the agent's default instructions), with a forced close of
  * the fallback mode and with toolkit guidelines, in run() and stream(),
- * plus the instructions the result reports.
+ * plus the instructions the result reports. A request with a system block
+ * gets it verbatim as a block of its own behind exactly the blocks of the
+ * same request without one (neuron-ai's default instructions included) and
+ * in front of the blocks added during the run; a null or blank block is no
+ * block; the block is in no message and not in the reported instructions.
  */
 final class TurnRunnerSystemPromptTest extends TestCase
 {
@@ -41,6 +47,9 @@ final class TurnRunnerSystemPromptTest extends TestCase
     public const string GUIDELINES = 'Use the kit tool only when asked.';
 
     private const array SCHEMA = ['type' => 'object', 'properties' => ['a' => ['type' => 'string']]];
+
+    /** A system block with surrounding whitespace and markup, which must arrive unchanged. */
+    private const string BLOCK = "  <run-context>\n{\"event\": \"issue_opened\", \"id\": 42}\n</run-context>\n";
 
     private FakeProviderFactory $factory;
 
@@ -173,6 +182,123 @@ final class TurnRunnerSystemPromptTest extends TestCase
         self::assertSame([self::NEURON_DEFAULT], $this->promptBlocks(0));
     }
 
+    public function testSystemBlockFollowsTheInstructionsAsABlockOfItsOwn(): void
+    {
+        $this->factory->queueAnswer('Answer');
+
+        $result = $this->runner()->run($this->request(instructions: 'Be brief.', systemBlock: self::BLOCK));
+
+        self::assertFalse($result->isFailed());
+        self::assertSame('Be brief.', $result->instructions);
+        self::assertSame(['Be brief.', self::BLOCK], $this->promptBlocks(0));
+    }
+
+    public function testSystemBlockFollowsAllThreePartsUnchanged(): void
+    {
+        $context = [new ContextChunk('Chunk text', 0.9, sourceUrl: 'https://example.org/a')];
+        $this->factory->queueAnswer('{"a":"x"}')->queueAnswer('{"a":"x"}');
+
+        $without = $this->runner()->run($this->request(instructions: 'Be brief.', context: $context, responseSchema: self::SCHEMA));
+        $with = $this->runner()->run($this->request(instructions: 'Be brief.', context: $context, responseSchema: self::SCHEMA, systemBlock: self::BLOCK));
+
+        self::assertFalse($with->isFailed());
+        self::assertSame($without->instructions, $with->instructions);
+        self::assertSame([...$this->promptBlocks(0), self::BLOCK], $this->promptBlocks(1));
+        self::assertCount(2, $this->promptBlocks(1));
+    }
+
+    public function testSystemBlockFollowsTheResponseSchemaInstruction(): void
+    {
+        $this->factory->queueAnswer('{"a":"x"}');
+
+        $result = $this->runner()->run($this->request(responseSchema: self::SCHEMA, systemBlock: self::BLOCK));
+
+        $expected = (new StructuredAnswerValidator())->instructionsFor(self::SCHEMA);
+        self::assertSame($expected, $result->instructions);
+        self::assertSame([$expected, self::BLOCK], $this->promptBlocks(0));
+    }
+
+    public function testSystemBlockWithoutAnyPartFollowsNeuronsDefault(): void
+    {
+        $this->factory->queueAnswer('Answer');
+
+        $result = $this->runner()->run($this->request(systemBlock: self::BLOCK));
+
+        self::assertFalse($result->isFailed());
+        self::assertSame('', $result->instructions);
+        self::assertSame([self::NEURON_DEFAULT, self::BLOCK], $this->promptBlocks(0));
+    }
+
+    public function testForcedCloseFollowsTheSystemBlock(): void
+    {
+        $this->factory->queueToolCall('search', ['query' => 'a'])->queueAnswer('Answer');
+
+        $result = $this->runner()->run($this->request(instructions: 'Be brief.', tools: [self::tool('search')], maxToolCalls: 1, provider: 'ollama', systemBlock: self::BLOCK));
+
+        self::assertSame(ForcedClose::MODE_FALLBACK, $result->forcedMode);
+        self::assertSame('Be brief.', $result->instructions);
+        self::assertSame(['Be brief.', self::BLOCK], $this->promptBlocks(0));
+        self::assertSame(['Be brief.', self::BLOCK, ForcedClose::INSTRUCTION], $this->promptBlocks(1));
+    }
+
+    public function testForcedCloseWithoutInstructionsFollowsNeuronsDefaultAndTheSystemBlock(): void
+    {
+        $this->factory->queueToolCall('search', ['query' => 'a'])->queueAnswer('Answer');
+
+        $result = $this->runner()->run($this->request(tools: [self::tool('search')], maxToolCalls: 1, provider: 'ollama', systemBlock: self::BLOCK));
+
+        self::assertSame(ForcedClose::MODE_FALLBACK, $result->forcedMode);
+        self::assertSame('', $result->instructions);
+        self::assertSame([self::NEURON_DEFAULT, self::BLOCK], $this->promptBlocks(0));
+        self::assertSame([self::NEURON_DEFAULT, self::BLOCK, ForcedClose::INSTRUCTION], $this->promptBlocks(1));
+    }
+
+    public function testToolkitGuidelinesFollowTheSystemBlock(): void
+    {
+        $this->factory->queueAnswer('Answer')->queueAnswer('Answer');
+
+        $this->runner()->run($this->request(instructions: 'Be brief.', tools: [self::toolkit()], systemBlock: self::BLOCK));
+        $this->runner()->run($this->request(tools: [self::toolkit()], systemBlock: self::BLOCK));
+
+        self::assertSame(['Be brief.', self::BLOCK, self::guidelinesBlock()], $this->promptBlocks(0));
+        self::assertSame([self::NEURON_DEFAULT, self::BLOCK, self::guidelinesBlock()], $this->promptBlocks(1));
+    }
+
+    public function testSystemBlockIsInNoMessage(): void
+    {
+        $this->factory->queueAnswer('Answer');
+
+        $this->runner()->run($this->request(instructions: 'Be brief.', systemBlock: self::BLOCK));
+
+        $record = array_values($this->factory->getChatProvider()->getRecorded())[0];
+        self::assertInstanceOf(ToolChoiceRequestRecord::class, $record);
+        self::assertSame(['Question'], array_map(static fn (Message $message): string => (string) $message->getContent(), array_values($record->messages)));
+    }
+
+    /**
+     * @return iterable<string, array{string|null, string|null}>
+     */
+    public static function noBlocks(): iterable
+    {
+        foreach (['null' => null, 'empty' => '', 'blank' => " \n\t "] as $name => $block) {
+            yield $name.' with instructions' => [$block, 'Be brief.'];
+            yield $name.' without any part' => [$block, null];
+        }
+    }
+
+    #[DataProvider('noBlocks')]
+    public function testNullOrBlankSystemBlockIsNoBlock(?string $block, ?string $instructions): void
+    {
+        $this->factory->queueAnswer('Answer')->queueAnswer('Answer');
+
+        $without = $this->runner()->run($this->request(instructions: $instructions));
+        $with = $this->runner()->run($this->request(instructions: $instructions, systemBlock: $block));
+
+        self::assertSame($without->instructions, $with->instructions);
+        self::assertSame($this->promptBlocks(0), $this->promptBlocks(1));
+        self::assertSame([$instructions ?? self::NEURON_DEFAULT], $this->promptBlocks(1));
+    }
+
     private function runner(): TurnRunner
     {
         return new TurnRunner($this->factory, new StructuredAnswerValidator());
@@ -183,7 +309,7 @@ final class TurnRunnerSystemPromptTest extends TestCase
      * @param list<ContextChunk>        $context
      * @param array<string, mixed>|null $responseSchema
      */
-    private function request(?string $instructions = null, array $tools = [], array $context = [], ?array $responseSchema = null, ?int $maxToolCalls = null, string $provider = 'anthropic'): TurnRequest
+    private function request(?string $instructions = null, array $tools = [], array $context = [], ?array $responseSchema = null, ?int $maxToolCalls = null, string $provider = 'anthropic', ?string $systemBlock = null): TurnRequest
     {
         return new TurnRequest(
             provider: $provider,
@@ -195,6 +321,7 @@ final class TurnRunnerSystemPromptTest extends TestCase
             instructions: $instructions,
             responseSchema: $responseSchema,
             maxToolCalls: $maxToolCalls,
+            systemBlock: $systemBlock,
         );
     }
 

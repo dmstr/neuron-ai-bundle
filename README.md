@@ -1527,6 +1527,7 @@ The entries, each one step further down:
 | `rules` | true | evaluate the version's pre-answer rules on the last user message |
 | `gates` | true | run the version's answer gates |
 | `toolGuard` | null | a `Chat\ToolArgumentGuard` that checks one argument of every tool call of the run (see [Tool argument guard](#tool-argument-guard)); null runs the tools unchanged |
+| `systemBlock` | null | an additional system block of this run, sent verbatim (see [Per-run system block](#per-run-system-block)); null or a string that is empty after `trim()` sends none |
 
 ```php
 use Dmstr\NeuronAiBundle\Chat\AgentRunOptions;
@@ -1543,6 +1544,19 @@ $answer = $result->answer;
 Errors are the exceptions of the agent chat, also for headless callers, which map them themselves: `UnprocessableEntityHttpException` for a disabled or unpublished agent and for invalid variables or an unsupported language (at `runConfigured()` for an invalid message list or a collection deleted since the mapping), `Agent\StaleReferenceException` for a reference of the version that no longer resolves, and a provider failure unchanged. They stay HTTP exceptions because `agent_chat` passes them through as its responses; the messages are those listed under [Agent chat](#agent-chat).
 
 What stays in `Chat\AgentChat` is what needs the request: the permission of `target: candidate` and the creation of the preview by the token's user. A headless caller that wants to try a candidate passes a preview version it obtained itself to `runVersion()`. MCP tools of a `forward_jwt` connection read the JWT from the security token while the tools are built; a run without one (a worker, a command) gets only the tools whose catalogue annotation `readOnlyHint` is `true`, run with the scan service account (see [Configuration schema](#configuration-schema)).
+
+### Per-run system block
+
+`AgentRunOptions::$systemBlock` gives one run an additional system block next to the version's instructions, for a caller that passes structured context of the run (an event, a record, the state of a process) without changing the version and without putting it into a message. The text reaches the answer call verbatim, not trimmed, as a `TextContent` block of its own in the system prompt, never joined into the instructions block. The system prompt of such a run is, in this order: the blocks of the same run without the option, unchanged (the one instructions block of caller instructions, context and schema instruction, or neuron-ai's default instructions when all of them are empty), then the system block, then what the run adds later (toolkit guidelines, the closing instruction of a forced close). Null or a blank string is the run without the option.
+
+```php
+use Dmstr\NeuronAiBundle\Chat\AgentRunOptions;
+
+$context = "<run-context>\n".json_encode($event, \JSON_THROW_ON_ERROR)."\n</run-context>";
+$result = $runner->runVersion($version, $messages, new AgentRunOptions(toolGuard: $guard, systemBlock: $context));
+```
+
+The block reaches only the answer call: a pre-answer rule that answers or refuses calls no provider, and the answer gates (prompt-injection guard, answerability check, follow-up questions) send their own system prompt with the user content only. `TurnResult::$instructions` stays the instructions text without the block, and the result of the run has no field for it. The option exists for PHP callers of the runner only: `agent_chat` and the conversation turn and stream reject a `systemBlock` body property with 422 (their input schemas allow no unknown property), the [OpenAI-compatible chat API](#openai-compatible-chat-api) ignores it as any other unknown key, and the judge never sets it. Since the block is part of the system prompt, it counts as input tokens on every inference of the run.
 
 ### Tool argument guard
 
@@ -2471,7 +2485,7 @@ $factory->getChatProvider()->assertCallCount(2);
 
 Kernel-free tests construct the fake directly, e.g. `new FakeEmbeddingsProvider('nomic-embed-text', 768, $recorder)`, or wrap it with `PrefixedEmbeddingsProvider::forModel($fake, $registry->get('nomic-embed-text'))` to include the prefixes.
 
-A kernel-free test of an agent turn, with or without a [tool argument guard](#tool-argument-guard), runs `Chat\AgentRunner::runConfigured()` (or `executeConfigured()`) on a `TurnConfiguration` built by hand, so neither a database nor a published version is needed. The `ChatService` is the real one on `new TurnRunner($factory, new StructuredAnswerValidator())` with a `FakeProviderFactory` as `$factory` and `new McpToolFactory($entityManager, $fakeTransport)` on a `FakeMcpTransportFactory` (see [Fake transport for tests](#fake-transport-for-tests)); the entity manager, IRI converter and UUID resolver can be PHPUnit stubs, and `ProviderSelection` takes a `FakeModelLister`. The configuration's MCP tools come from `McpServerConnector::forTransport($fakeTransport->create(['url' => …]))->createCatalogueTool($name, $description, $inputSchema)`, one connector per connection. `runConfigured()` never calls the mapper, so the runner's `VersionTurnMapper` argument may be an instance without constructor. The model is scripted with `queueToolCall()` and `queueAnswer()`; `$fakeTransport->getMethods()` shows whether a call reached the server (`[]` for a refused one) and `getChatProvider()->getRecorded()` the tool results the model saw. The bundle's own `tests/Unit/Chat/AgentRunnerTest.php` and `AgentRunnerToolGuardTest.php` are built this way.
+A kernel-free test of an agent turn, with or without a [tool argument guard](#tool-argument-guard), runs `Chat\AgentRunner::runConfigured()` (or `executeConfigured()`) on a `TurnConfiguration` built by hand, so neither a database nor a published version is needed. The `ChatService` is the real one on `new TurnRunner($factory, new StructuredAnswerValidator())` with a `FakeProviderFactory` as `$factory` and `new McpToolFactory($entityManager, $fakeTransport)` on a `FakeMcpTransportFactory` (see [Fake transport for tests](#fake-transport-for-tests)); the entity manager, IRI converter and UUID resolver can be PHPUnit stubs, and `ProviderSelection` takes a `FakeModelLister`. The configuration's MCP tools come from `McpServerConnector::forTransport($fakeTransport->create(['url' => …]))->createCatalogueTool($name, $description, $inputSchema)`, one connector per connection. `runConfigured()` never calls the mapper, so the runner's `VersionTurnMapper` argument may be an instance without constructor. The model is scripted with `queueToolCall()` and `queueAnswer()`; `$fakeTransport->getMethods()` shows whether a call reached the server (`[]` for a refused one) and `getChatProvider()->getRecorded()` the tool results the model saw. The bundle's own `tests/Unit/Chat/AgentRunnerTest.php`, `AgentRunnerToolGuardTest.php` and `AgentRunnerSystemBlockTest.php` are built this way.
 
 ### Fixture mode
 

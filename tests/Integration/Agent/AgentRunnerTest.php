@@ -34,7 +34,9 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
  * answering pre-answer rule (no provider call) and a refusal of the
  * prompt-injection guard (only the guard call). With `gates` off the guard
  * does not run. A disabled and an unpublished agent answer 422 with the
- * texts of the agent chat.
+ * texts of the agent chat. {@see AgentRunOptions::$systemBlock} reaches
+ * the answer call of {@see AgentRunner::runVersion()} as a system block of
+ * its own behind the blocks the agent chat sends, and nowhere else.
  *
  * Each case calls the agent chat over HTTP first and then the runner on
  * the same container, with the fake provider and MCP transport scripted
@@ -200,7 +202,42 @@ final class AgentRunnerTest extends ApiTestCase
         self::assertSame(0, $this->providerCalls());
     }
 
+    public function testSystemBlockFollowsTheBlocksOfTheAgentChat(): void
+    {
+        $id = $this->createAgent('runner-block', AgentFixtures::validCandidate(), 'Kontextbot');
+        $this->publish($id);
+        $block = "<run-context>\n{\"event\": \"issue_opened\", \"id\": 42}\n</run-context>\n";
+
+        $this->factory()->queueAnswer('Alle 500 Stunden.');
+        $expected = $this->expected($this->chat($id, ['messages' => self::ask()]));
+        $httpRequest = $this->lastRequest();
+        $httpBlocks = self::blockTexts($httpRequest);
+
+        $this->factory()->queueAnswer('Alle 500 Stunden.');
+        $result = $this->headless($id, self::ask(), new AgentRunOptions(systemBlock: $block), version: true);
+        $request = $this->lastRequest();
+
+        self::assertSame($expected, self::actual($result));
+        self::assertCount(1, $httpBlocks);
+        self::assertSame([...$httpBlocks, $block], self::blockTexts($request));
+        $contents = static fn (\NeuronAI\Testing\RequestRecord $record): array => array_map(static fn (object $message): string => (string) $message->getContent(), array_values($record->messages));
+        self::assertSame($contents($httpRequest), $contents($request));
+        self::assertSame([self::QUESTION], $contents($request));
+    }
+
     // --- Helpers -------------------------------------------------------------
+
+    /**
+     * The texts of the text blocks of the recorded system prompt.
+     *
+     * @return list<string>
+     */
+    private static function blockTexts(\NeuronAI\Testing\RequestRecord $record): array
+    {
+        self::assertNotNull($record->systemPrompt);
+
+        return array_map(static fn (\NeuronAI\Chat\Messages\ContentBlocks\TextContent $block): string => $block->content, array_values($record->systemPrompt->getTextBlocks()));
+    }
 
     /**
      * The container's runner on the agent $id, outside any request and
@@ -208,8 +245,9 @@ final class AgentRunnerTest extends ApiTestCase
      * manager, as in a worker.
      *
      * @param list<array{role: string, content: string}> $messages
+     * @param bool                                       $version  run the agent's current version through runVersion() instead of run()
      */
-    private function headless(string $id, array $messages, AgentRunOptions $options = new AgentRunOptions()): AgentChatResult
+    private function headless(string $id, array $messages, AgentRunOptions $options = new AgentRunOptions(), bool $version = false): AgentChatResult
     {
         $container = static::getContainer();
         $tokenStorage = $container->get('security.token_storage');
@@ -229,6 +267,13 @@ final class AgentRunnerTest extends ApiTestCase
         self::assertInstanceOf(AgentRunner::class, $runner);
 
         try {
+            if ($version) {
+                $current = $agent->getCurrentVersion();
+                self::assertNotNull($current);
+
+                return $runner->runVersion($current, $messages, $options);
+            }
+
             return $runner->run($agent, $messages, $options);
         } finally {
             self::assertNull($tokenStorage->getToken(), 'the run sets no token');

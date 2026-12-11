@@ -483,6 +483,18 @@ final class StreamingTurnTest extends ApiTestCase
         self::assertSame(0, $this->mcpFake()->getRequestCount());
     }
 
+    public function testSystemBlockAnswers422BeforeTheStream(): void
+    {
+        $conversation = $this->conversation();
+
+        $response = $this->stream($conversation, ['content' => 'Frage', 'systemBlock' => '<run-context>{"id": 42}</run-context>']);
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertStringNotContainsString('event:', $response->getContent(false));
+        self::assertSame([], $this->records($conversation));
+        $this->factory()->getChatProvider()->assertNothingSent();
+    }
+
     public function testEventsAreStoredAndDeletedByTheNextTurn(): void
     {
         $conversation = $this->conversation();

@@ -38,8 +38,9 @@ use Symfony\Component\Uid\Uuid;
  * The agent gets the provider of the request's connection
  * ({@see ProviderFactory::chatProvider()} with the model and model options of
  * the request; a request without a connection fails the run), the system prompt
- * (caller instructions, retrieved context, JSON-schema instruction), the
- * tools, the earlier messages in an in-memory message store with the
+ * (caller instructions, retrieved context, JSON-schema instruction, joined in
+ * one text block, followed by {@see TurnRequest::$systemBlock} as a block of
+ * its own when the request has one), the tools, the earlier messages in an in-memory message store with the
  * configured context window, a {@see TurnDeadlineObserver} and a
  * {@see TurnRecorder} whose tool error handler turns a failing tool into a
  * tool result. A provider failure or a passed deadline does not throw: the
@@ -531,9 +532,11 @@ final class TurnRunner
             $provider->setResponseFormat($request->responseSchema);
         }
         $agent->setAiProvider($provider);
-        // Without any part the agent keeps neuron-ai's default instructions.
-        if (null !== $instructions->getContent()) {
-            $agent->setInstructions($instructions);
+        // Without any part and without a system block the agent keeps
+        // neuron-ai's default instructions.
+        $systemPrompt = self::systemPrompt($agent, $request, $instructions);
+        if (null !== $systemPrompt) {
+            $agent->setInstructions($systemPrompt);
         }
         if ([] !== $request->tools) {
             $agent->addTool($request->tools);
@@ -735,6 +738,30 @@ final class TurnRunner
         ];
 
         return new SystemMessage(new TextContent(implode("\n\n", array_filter($parts, static fn (string $part): bool => '' !== $part))));
+    }
+
+    /**
+     * The system prompt the agent is configured with; null keeps the agent's
+     * own (neuron-ai's default instructions). Without a system block it is
+     * $instructions when that has text. With one, the block follows as a
+     * text block of its own, verbatim, behind $instructions or, when that is
+     * empty, behind the agent's default instructions, so the blocks in front
+     * of it are those of the same run without a block. Blocks added later
+     * in the run (toolkit guidelines, forced close) follow it.
+     */
+    private static function systemPrompt(TurnAgent $agent, TurnRequest $request, SystemMessage $instructions): ?SystemMessage
+    {
+        $block = $request->systemBlock;
+        if (null === $block || '' === trim($block)) {
+            return null !== $instructions->getContent() ? $instructions : null;
+        }
+
+        // Copies: neither the reported instructions nor the agent's default
+        // message get the block.
+        $prompt = clone (null !== $instructions->getContent() ? $instructions : $agent->getInstructions());
+        $prompt->addContent(new TextContent($block));
+
+        return $prompt;
     }
 }
 

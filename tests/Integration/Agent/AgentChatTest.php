@@ -862,6 +862,17 @@ final class AgentChatTest extends ApiTestCase
         self::assertSame($calls, $this->providerCalls());
     }
 
+    public function testSystemBlockCannotBeSetThroughTheBody(): void
+    {
+        $id = $this->publishedAgent('system-block');
+        $calls = $this->providerCalls();
+
+        $response = $this->chat($id, ['messages' => self::ask(), 'systemBlock' => '<run-context>{"id": 42}</run-context>']);
+
+        self::assertSame(422, $response->getStatusCode(), $response->getContent(false));
+        self::assertSame($calls, $this->providerCalls());
+    }
+
     public function testAskIsGone(): void
     {
         $id = $this->publishedAgent('ask');

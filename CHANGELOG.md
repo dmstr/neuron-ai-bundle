@@ -4,6 +4,14 @@
 
 All notable changes to this bundle. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/) and come from the Git tags.
 
+## [0.6.0] - 2026-12-11
+
+No action is needed on upgrade: no migration, no configuration change. Runs without the new option send the same system prompt as in 0.5.0.
+
+### Added
+- A per-run system block for PHP callers of `Chat\AgentRunner`: `new AgentRunOptions(systemBlock: $text)` (the new last constructor argument of `Chat\AgentRunOptions`, default null) gives one run an additional system block next to the agent version's instructions, for a caller that passes structured context of the run (an event, a record, the state of a process) without changing the version and without adding a message. The text reaches the answer call verbatim as a text block of its own in the system prompt: after the instructions block (neuron-ai's default instructions when the run has no instructions, context or schema instruction) and before the blocks added during the run (toolkit guidelines, the forced-close instruction). It is honoured by `run()`, `runVersion()`, `runConfigured()`, `execute()` and `executeConfigured()`; a pre-answer rule that answers still calls no provider, and the answer gates (injection guard, answerability check, follow-up questions) keep their own system prompt and never see the block. Null or a string that is empty after `trim()` means no block. The reported instructions (`TurnResult::$instructions`) stay the instructions text without the block, and nothing stored or returned by the REST API changes.
+- Underneath, `Conversation\TurnRequest` has the new last constructor argument `systemBlock` (kept by `withContext()`) and `ChatService::chatConfigured()` the new optional parameter `$systemBlock`. Only the stateless agent run sets it: `POST /agents/{id}/chat`, the conversation turn and its stream reject a `systemBlock` body property with 422 as any unknown property, the OpenAI-compatible chat API ignores it, and the evaluation judge never sets it.
+
 ## [0.5.0] - 2026-12-08
 
 Upgrade: raise the constraint on this bundle and update the four dmstr bundles below together with it (`composer update 'dmstr/*'`). Set `api_platform.serializer.hydra_prefix: true`, or switch the per-caller filter of dmstr/api-platform-utils-bundle off (`dmstr_api_platform_utils.discovery.filter_operations_by_security: false`); otherwise `/api/docs.jsonld` is answered without classes. Run `bin/console cache:pool:clear cache.app` after the update, as dmstr/api-configuration-bundle 0.8.0 asks. No migration of this bundle. A host coming from 0.3.x also follows the upgrade note of 0.4.0.

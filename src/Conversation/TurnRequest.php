@@ -35,6 +35,7 @@ final readonly class TurnRequest
      * @param ApiConfiguration|null     $connection     the provider connection the turn runs on ({@see \Dmstr\NeuronAiBundle\ProviderFactory::chatProvider()}); `provider` is its type ({@see \Dmstr\NeuronAiBundle\Provider\ProviderType::of()}), kept for logs, records and the `done` event. Every production caller sets it; null only for requests that never reach a provider (unit tests), {@see TurnRunner} refuses a run without one
      * @param ProviderModel|null        $providerModel  the model catalogue entry of $connection and $model, stored on the assistant records ({@see TurnRecorder}); null only in unit tests (every stored conversation and agent version has one). The run itself never reads it
      * @param string|null               $threadId       the thread the agent of the run is bound to (neuron-ai 4.x): the conversation's UUID for a conversation turn; null = {@see TurnRunner} binds a fresh UUID (stateless chat, evaluation). The run's history is still {@see $history}: the agent is built per turn with an in-memory store
+     * @param string|null               $systemBlock    an additional system block of this run, sent verbatim as a text block of its own after the instructions block ({@see TurnRunner}); never part of {@see TurnResult::$instructions}. Set only by the stateless agent run ({@see \Dmstr\NeuronAiBundle\Chat\AgentRunOptions::$systemBlock}); null or a string that is empty after trim() = none
      */
     public function __construct(
         public string $provider,
@@ -54,6 +55,7 @@ final readonly class TurnRequest
         public ?ApiConfiguration $connection = null,
         public ?ProviderModel $providerModel = null,
         public ?string $threadId = null,
+        public ?string $systemBlock = null,
     ) {
     }
 
@@ -67,7 +69,7 @@ final readonly class TurnRequest
      */
     public function withContext(array $context): self
     {
-        return new self($this->provider, $this->model, $this->content, $this->history, $this->tools, $context, $this->instructions, $this->responseSchema, $this->maxToolCalls, $this->terminalTools, $this->userTurnLimit, $this->modelOptions, $this->texts, $this->contextInstruction, $this->connection, $this->providerModel, $this->threadId);
+        return new self($this->provider, $this->model, $this->content, $this->history, $this->tools, $context, $this->instructions, $this->responseSchema, $this->maxToolCalls, $this->terminalTools, $this->userTurnLimit, $this->modelOptions, $this->texts, $this->contextInstruction, $this->connection, $this->providerModel, $this->threadId, $this->systemBlock);
     }
 }
 

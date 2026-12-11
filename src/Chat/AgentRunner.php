@@ -46,6 +46,10 @@ use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
  * returned to the model as a tool error ({@see ToolArgumentGuard}). The
  * configuration of an {@see AgentRunResult} is then the guarded copy.
  *
+ * {@see AgentRunOptions::$systemBlock} reaches the answer call of the turn
+ * as a system block of its own ({@see ChatService::chatConfigured()}); a
+ * run a rule decides calls no provider, block or not.
+ *
  * {@see execute()} and {@see executeConfigured()} run the same turn but
  * return the raw {@see AgentRunResult} (configuration, rule outcome or the
  * array of `chatConfigured()`), for callers that evaluate the answer
@@ -147,7 +151,7 @@ final readonly class AgentRunner
             }
         }
 
-        return new AgentRunResult($configuration, chat: $this->chatService->chatConfigured($messages, $configuration, gates: $options->gates));
+        return new AgentRunResult($configuration, chat: $this->chatService->chatConfigured($messages, $configuration, gates: $options->gates, systemBlock: $options->systemBlock));
     }
 
     /**
