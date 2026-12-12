@@ -185,6 +185,26 @@ final class OpenAiChatTest extends ApiTestCase
         self::assertSame($calls, $this->providerCalls());
     }
 
+    public function testSystemBlockInTheBodyHasNoEffect(): void
+    {
+        $this->publishedAgent('system-block');
+        $model = AgentFixtures::PREFIX.'system-block';
+        $blocks = fn (): array => array_map(static fn (\NeuronAI\Chat\Messages\ContentBlocks\TextContent $block): string => $block->content, array_values($this->providerRequests()[array_key_last($this->providerRequests())]->systemPrompt?->getTextBlocks() ?? []));
+
+        $this->factory()->queueAnswer('Alle 500 Stunden.');
+        $plain = $this->openAi('POST', self::COMPLETIONS, ['model' => $model, 'messages' => self::ask()]);
+        self::assertSame(200, $plain->getStatusCode(), $plain->getContent(false));
+        $plainBlocks = $blocks();
+
+        $this->factory()->queueAnswer('Alle 500 Stunden.');
+        $response = $this->openAi('POST', self::COMPLETIONS, ['model' => $model, 'systemBlock' => '<run-context>{"id": 42}</run-context>', 'messages' => self::ask()]);
+
+        self::assertSame(200, $response->getStatusCode(), $response->getContent(false));
+        self::assertSame($plainBlocks, $blocks());
+        self::assertCount(1, $plainBlocks);
+        self::assertStringNotContainsString('run-context', implode("\n", $plainBlocks));
+    }
+
     public function testAFailedTurnIsAGenericServerError(): void
     {
         $this->publishedAgent('failing');

@@ -233,8 +233,14 @@ class ChatService
      * Only the agent chat enables them; the judge keeps the default, so a
      * judge version with a gate on never runs it.
      *
-     * @param list<array{role: string, content: string}> $messages user/assistant messages; the last one must be a user message
-     * @param bool                                       $gates    whether the version's answer gates run
+     * $systemBlock is an additional system block of this run
+     * ({@see \Dmstr\NeuronAiBundle\Chat\AgentRunOptions::$systemBlock}): it
+     * travels on the {@see TurnRequest} past the retrieval to the answer call
+     * only; the gates see the user content alone.
+     *
+     * @param list<array{role: string, content: string}> $messages    user/assistant messages; the last one must be a user message
+     * @param bool                                       $gates       whether the version's answer gates run
+     * @param string|null                                $systemBlock an additional system block of the answer call, verbatim; null or blank = none
      *
      * @return array{answer: string, provider: string, model: string, connection: string, mcp_connections: list<string>, sources: list<array<string, mixed>>, usage: array<string, mixed>|null, structured: mixed, schema_errors: array<string, mixed>|null, forced: bool, limit_reached: bool, terminal_tool: string|null, frame: array{prefix: string, suffix: string}|null, gate: array{gate: string, kind: string, template: string}|null, follow_ups: list<string>|null}
      *                                                             the shape of {@see self::chat()} plus `frame`, `gate` and `follow_ups`; `mcp_connections` are the names from the configuration
@@ -243,7 +249,7 @@ class ChatService
      * @throws \LogicException                  for a configuration without a provider connection
      * @throws \Throwable                       the provider failure, unchanged; the deadline of the gate calls
      */
-    public function chatConfigured(array $messages, TurnConfiguration $configuration, bool $gates = false): array
+    public function chatConfigured(array $messages, TurnConfiguration $configuration, bool $gates = false, ?string $systemBlock = null): array
     {
         $connection = $configuration->getConnection() ?? throw new \LogicException('The agent configuration has no provider connection.');
         [$history, $content] = self::splitMessages($messages);
@@ -264,6 +270,7 @@ class ChatService
             contextInstruction: $configuration->contextInstruction,
             connection: $connection,
             providerModel: $configuration->providerModel,
+            systemBlock: $systemBlock,
         );
         $run = $gates ? GateRun::of($this->gates, $configuration) : GateRun::none();
 

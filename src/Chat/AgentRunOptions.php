@@ -20,6 +20,20 @@ use Dmstr\NeuronAiBundle\Agent\VersionTurnMapper;
  * mapped configuration ignores them. `toolGuard` applies to every entry:
  * with a guard, every tool of the run is checked by it
  * ({@see ToolArgumentGuard}); null, the default, runs the tools unchanged.
+ *
+ * `systemBlock` gives this one run an additional system block next to the
+ * version's instructions, for a caller that passes structured context of
+ * the run (an event, a record, the state of a process) without changing
+ * the version and without adding a message. It reaches the answer call
+ * only, verbatim, as a text block of its own in the system prompt: after
+ * the instructions block (neuron-ai's default instructions when the run
+ * has no instructions, context or schema instruction) and before the
+ * blocks added during the run (toolkit guidelines, forced close). It is
+ * never part of the instructions block, of a message or of the reported
+ * instructions, and the pre-answer steps (rules, injection guard,
+ * answerability check, follow-up questions) never see it. Null or a
+ * string that is empty after trim() means no block; such a run is the run
+ * without the option. Only PHP callers set it: no REST field maps to it.
  */
 final readonly class AgentRunOptions
 {
@@ -30,6 +44,7 @@ final readonly class AgentRunOptions
      * @param bool                 $rules        whether the version's pre-answer rules run on the last user message
      * @param bool                 $gates        whether the version's answer gates run ({@see ChatService::chatConfigured()})
      * @param ToolArgumentGuard|null $toolGuard  checks one argument of every tool call of the run; null = no guard
+     * @param string|null          $systemBlock  an additional system block of this run, sent verbatim; null or blank = none
      */
     public function __construct(
         public array $variables = [],
@@ -38,6 +53,7 @@ final readonly class AgentRunOptions
         public bool $rules = true,
         public bool $gates = true,
         public ?ToolArgumentGuard $toolGuard = null,
+        public ?string $systemBlock = null,
     ) {
     }
 }

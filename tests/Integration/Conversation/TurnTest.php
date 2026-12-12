@@ -257,6 +257,17 @@ final class TurnTest extends ApiTestCase
         yield 'fraction' => [2.5];
     }
 
+    public function testSystemBlockIsRejectedWithoutNewRecords(): void
+    {
+        $conversation = $this->conversation();
+
+        $this->turn($conversation, ['content' => 'Frage', 'systemBlock' => '<run-context>{"id": 42}</run-context>']);
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame([], $this->records($conversation));
+        $this->factory()->getChatProvider()->assertNothingSent();
+    }
+
     public function testTerminalToolCallEndsTheTurnWithItsResult(): void
     {
         $docs = $this->connection('docs');
