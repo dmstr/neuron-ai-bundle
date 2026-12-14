@@ -41,6 +41,21 @@ use NeuronAI\Tools\ToolPropertyInterface;
  * types (a `string` property turns int 42 into "42", an `integer` property
  * "42" into 42), i.e. on what the tool itself would receive.
  *
+ * Additional arguments ({@see $additionalArguments}, optional): a tool
+ * that names a second tenant or project (a target next to a source) lists
+ * these argument names next to its mapped argument. The mapped argument is
+ * checked first, as above; then each additional argument, fail-closed: an
+ * additional argument the tool's schema does not declare refuses the call;
+ * absent or null is fine; any other value gets exactly the check of the
+ * mapped argument (int or string, allowed as a string).
+ *
+ *     new ToolArgumentGuard(['move_issue' => 'project_id'], ['42'], ['move_issue' => ['target_project_id']]);
+ *
+ * Input rewrite ({@see $rewriter}, optional): a {@see ToolInputRewriter}
+ * that {@see GuardedTool} asks after the guard allowed a call and before
+ * the tool runs; {@see rewriteRefusal()} decides whether its result may be
+ * used. The guard is asked again on the re-bound inputs.
+ *
  * This guard is unrelated to restricted MCP connections
  * ({@see \Dmstr\NeuronAiBundle\Mcp\McpConnectionRestriction}, permission
  * `neuronai:mcp_connection:use_restricted`) and to retrieval scopes
@@ -57,13 +72,20 @@ final readonly class ToolArgumentGuard
     /** @var list<string> the allowed values, as strings */
     public array $allowed;
 
+    /** @var array<string, list<string>> tool name => further argument names checked like the mapped one */
+    public array $additionalArguments;
+
+    public ?ToolInputRewriter $rewriter;
+
     /**
      * @param array<string, string> $arguments tool name => name of the argument that identifies the tenant or project
      * @param list<int|string>      $allowed   the values the run may use; compared exactly, as strings
+     * @param array<string, list<string>> $additionalArguments tool name => further argument names that identify a tenant or project; absent or null passes, any other value must be allowed
+     * @param ToolInputRewriter|null $rewriter may rewrite the inputs of an allowed call before the tool runs; null = no rewrite
      *
-     * @throws \InvalidArgumentException for an empty tool or argument name or an allowed value that is neither int nor string
+     * @throws \InvalidArgumentException for an empty tool or argument name, an allowed value that is neither int nor string, or an invalid entry of $additionalArguments
      */
-    public function __construct(array $arguments, array $allowed)
+    public function __construct(array $arguments, array $allowed, array $additionalArguments = [], ?ToolInputRewriter $rewriter = null)
     {
         foreach ($arguments as $tool => $argument) {
             if (!\is_string($tool) || '' === $tool || !\is_string($argument) || '' === $argument) {
@@ -79,8 +101,27 @@ final readonly class ToolArgumentGuard
             $values[] = (string) $value;
         }
 
+        foreach ($additionalArguments as $tool => $names) {
+            if (!\is_string($tool) || '' === $tool || !\array_key_exists($tool, $arguments)) {
+                throw new \InvalidArgumentException('The additional arguments of the tool argument guard name only tools that have a mapped argument.');
+            }
+            if (!\is_array($names) || !array_is_list($names)) {
+                throw new \InvalidArgumentException(\sprintf('The additional arguments of tool "%s" must be a list of argument names.', $tool));
+            }
+            foreach ($names as $name) {
+                if (!\is_string($name) || '' === $name) {
+                    throw new \InvalidArgumentException(\sprintf('The additional arguments of tool "%s" must be non-empty argument names.', $tool));
+                }
+                if ($name === $arguments[$tool]) {
+                    throw new \InvalidArgumentException(\sprintf('The additional argument "%s" of tool "%s" is its mapped argument.', $name, $tool));
+                }
+            }
+        }
+
         $this->arguments = $arguments;
         $this->allowed = array_values(array_unique($values));
+        $this->additionalArguments = $additionalArguments;
+        $this->rewriter = $rewriter;
     }
 
     /**
@@ -97,7 +138,103 @@ final readonly class ToolArgumentGuard
             return \sprintf('Tool "%s" is refused: it is not available in this run.', $tool);
         }
 
-        return $this->argumentRefusal($tool, $argument, $inputs, $declared);
+        $refusal = $this->argumentRefusal($tool, $argument, $inputs, $declared);
+        if (null !== $refusal) {
+            return $refusal;
+        }
+
+        foreach ($this->additionalArguments[$tool] ?? [] as $additional) {
+            if (!\in_array($additional, $declared, true)) {
+                return \sprintf('Tool "%s" is refused: it does not declare the argument "%s".', $tool, $additional);
+            }
+            if (null === ($inputs[$additional] ?? null)) {
+                continue;
+            }
+            $refusal = $this->argumentRefusal($tool, $additional, $inputs, $declared);
+            if (null !== $refusal) {
+                return $refusal;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The guarded arguments of $tool: the mapped one first, then the
+     * additional ones; empty for a tool not in the map.
+     *
+     * @return list<string>
+     */
+    public function guardedArguments(string $tool): array
+    {
+        $argument = $this->arguments[$tool] ?? null;
+
+        return null === $argument ? [] : [$argument, ...($this->additionalArguments[$tool] ?? [])];
+    }
+
+    /**
+     * Why the inputs $after, returned by the {@see $rewriter} for a call of
+     * $tool with the bound inputs $before, refuse the call, or null when
+     * the tool may run with them: the key set must be identical, the value
+     * of every guarded argument strictly unchanged, and every other value
+     * must keep its type (a string stays a string, a list a list of the
+     * same length whose elements keep their types, recursively, a map
+     * keeps its keys and the types of its values; nothing else changes
+     * type, an object stays the same object).
+     *
+     * @param array<string, mixed> $before
+     * @param array<array-key, mixed> $after
+     */
+    public function rewriteRefusal(string $tool, array $before, array $after): ?string
+    {
+        $keys = array_map(strval(...), array_keys($before));
+        $rewrittenKeys = array_map(strval(...), array_keys($after));
+        sort($keys, \SORT_STRING);
+        sort($rewrittenKeys, \SORT_STRING);
+        if ($keys !== $rewrittenKeys) {
+            return \sprintf('Tool "%s" is refused: the rewritten input adds or removes arguments.', $tool);
+        }
+
+        $guarded = $this->guardedArguments($tool);
+        foreach ($before as $name => $value) {
+            $rewritten = $after[$name];
+            if (\in_array((string) $name, $guarded, true)) {
+                if ($rewritten !== $value) {
+                    return \sprintf('Tool "%s" is refused: the rewritten input changes the argument "%s".', $tool, $name);
+                }
+                continue;
+            }
+            if (!self::keepsType($value, $rewritten)) {
+                return \sprintf('Tool "%s" is refused: the rewritten input changes the type of the argument "%s".', $tool, $name);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Whether $after has the type of $before, recursively for arrays.
+     */
+    private static function keepsType(mixed $before, mixed $after): bool
+    {
+        if (\is_array($before)) {
+            if (!\is_array($after) || array_is_list($before) !== array_is_list($after) || array_keys($before) !== array_keys($after)) {
+                return false;
+            }
+            foreach ($before as $key => $value) {
+                if (!self::keepsType($value, $after[$key])) {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        if (\is_object($before)) {
+            return $after === $before;
+        }
+
+        return get_debug_type($before) === get_debug_type($after);
     }
 
     /**

@@ -4,6 +4,14 @@
 
 All notable changes to this bundle. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/) and come from the Git tags.
 
+## [0.7.0] - 2026-12-14
+
+No action is needed on upgrade: no migration, no configuration change. A `Chat\ToolArgumentGuard` built without the two new constructor arguments decides exactly as in 0.6.0, and runs without a guard are unchanged.
+
+### Added
+- Additional project arguments per tool for the tool argument guard: `new ToolArgumentGuard($arguments, $allowed, $additionalArguments)` (new optional third constructor argument, default `[]`, exposed as `$additionalArguments`) lists, per mapped tool, further argument names that identify a tenant or project (a `target_project_id` next to `project_id`). After the mapped argument, each one is checked fail-closed: an argument the tool's schema does not declare refuses the call, absent or null passes, any other value gets the same check as the mapped argument (int or string, allowed as a string, on the cast value). The constructor rejects empty or non-string names, a non-list value, an entry for a tool without a mapped argument and the mapped argument itself. `ToolArgumentGuard::guardedArguments()` returns the mapped and the additional arguments of a tool.
+- An input rewrite hook for the tool argument guard: the new interface `Chat\ToolInputRewriter` (`rewrite(string $tool, array $inputs): array`) is the new optional fourth constructor argument of `Chat\ToolArgumentGuard` (default null, exposed as `$rewriter`). `Chat\GuardedTool` hands it the bound inputs of a call the guard allowed and runs the tool with the result. A refused call and a call whose input the tool rejected while binding never reach the rewriter, so a rewrite never turns an invalid call into a valid one. The new exception `Chat\ToolInputRefused` refuses a call with its message as the tool error; any other exception refuses it with a generic reason, without its message. The result is checked by `ToolArgumentGuard::rewriteRefusal()`: same key set, guarded arguments strictly unchanged, every changed value keeps its type (a string stays a string, a list a list of the same length with elements of the same types, recursively). A changed result is bound again on the per-call clone and checked by the guard again before the tool runs. Every refusal is a tool error for the model only, as before.
+
 ## [0.6.0] - 2026-12-11
 
 No action is needed on upgrade: no migration, no configuration change. Runs without the new option send the same system prompt as in 0.5.0.
