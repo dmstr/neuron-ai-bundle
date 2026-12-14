@@ -24,7 +24,7 @@ use Smalot\PdfParser\Parser;
  * every decompressed stream is capped at `$decodeMemoryLimit` bytes and a
  * file with more than `$maxPages` pages is rejected before any page text
  * is extracted. The whole file is still parsed into memory, so very large
- * PDFs should be split before upload (see the bundle README).
+ * PDFs should be split before upload (see docs/document-extraction.md).
  *
  * Failures are {@see ExtractionException}s with a readable message: an
  * encrypted file, a damaged or truncated file, too many pages, and a PDF
