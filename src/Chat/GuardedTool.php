@@ -48,15 +48,29 @@ final class GuardedTool implements ToolInterface
 
     public function execute(): void
     {
-        $refusal = $this->guard->refusalFor($this->inner);
-        if (null !== $refusal) {
-            $this->result = ToolOutput::error($refusal);
-
+        if ($this->refused()) {
             return;
         }
 
         $this->inner->execute();
         $this->result = $this->inner->getResult();
+    }
+
+    /**
+     * Asks the guard about the inputs the wrapped tool has bound; on a
+     * refusal stores `ToolOutput::error()` with the guard's reason as the
+     * result and returns true.
+     */
+    private function refused(): bool
+    {
+        $refusal = $this->guard->refusalFor($this->inner);
+        if (null === $refusal) {
+            return false;
+        }
+
+        $this->result = ToolOutput::error($refusal);
+
+        return true;
     }
 
     public function getName(): string

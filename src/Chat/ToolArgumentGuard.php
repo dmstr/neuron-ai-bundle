@@ -97,6 +97,19 @@ final readonly class ToolArgumentGuard
             return \sprintf('Tool "%s" is refused: it is not available in this run.', $tool);
         }
 
+        return $this->argumentRefusal($tool, $argument, $inputs, $declared);
+    }
+
+    /**
+     * Why the value of $argument refuses the call of $tool, or null when it
+     * passes: the argument must be declared, present (not null), an int or
+     * a string, and allowed as a string.
+     *
+     * @param array<string, mixed> $inputs   the bound (cast) inputs of the call
+     * @param list<string>         $declared the property names the tool's schema declares
+     */
+    private function argumentRefusal(string $tool, string $argument, array $inputs, array $declared): ?string
+    {
         if (!\in_array($argument, $declared, true)) {
             return \sprintf('Tool "%s" is refused: it does not declare the argument "%s".', $tool, $argument);
         }
