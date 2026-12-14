@@ -101,6 +101,7 @@ curl -X POST https://example.com/api/agents/<id>/chat \
 | `/api/conversations`, `/api/messages` | persisted conversations and their records; turns via `POST /api/conversations/{id}/messages` |
 | `POST`, `GET /api/conversations/{id}/stream` | streamed turn (server-sent events) and resume |
 | `POST /api/conversations/anonymous`, `POST /api/public/agents/{slug}/conversations` | anonymous and public chats with a capability token |
+| `GET /api/public/shares/{share}` | read-only share report of a public conversation |
 | `/api/agents`, `/api/agent_versions` | agents, publish, rollback, agent chat |
 | `GET /api/v1/models`, `POST /api/v1/chat/completions` | OpenAI-compatible chat API on the published agents |
 | `/api/eval_questions`, `/api/eval_runs`, `/api/eval_results`, `/api/feedback` | evaluation and feedback |

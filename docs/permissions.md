@@ -6,19 +6,38 @@
 
 Every operation checks a permission with `is_granted()`, never a role. The strings are the constants of `Dmstr\NeuronAiBundle\Security\Permissions` (`Permissions::REGISTERED` lists the 28 registered ones); which roles hold them is decided by the application, so the bundle ships no default.
 
-| Permission | Checks |
-|---|---|
-| `neuronai:conversation:list`, `neuronai:conversation:create` | list and create conversations, list messages |
-| `neuronai:conversation:read_any`, `neuronai:conversation:delete_any` | read or delete the conversations of every owner |
-| `neuronai:conversation:read_payload` | the `providerPayload` of a message |
-| `neuronai:conversation:read_eval` | read evaluation and replay conversations of every owner |
-| `neuronai:artifact:write` | the artifact write tools of an agent conversation |
-| `neuronai:collection:read`, `write`, `lock`, `unlock` | collections: reads; create, change, delete and reindex; lock; unlock |
-| `neuronai:agent:read`, `write`, `chat`, `chat_candidate` | agents and versions: reads; create, change, publish and roll back; chat on the published version; chat on the candidate |
-| `neuronai:mcp_connection:use_restricted` | name a restricted MCP connection directly |
-| `neuronai:eval:read`, `write`, `rate`, `compare` | evaluation: reads; maintain questions, start runs and replays; rate results; compare runs |
-| `neuronai:feedback:read`, `neuronai:feedback:submit_reviewer`, `neuronai:feedback:review` | read feedback; submit feedback as `reviewer`; set the review status and note |
-| `neuronai:mcp_tool:read`, `write`; `neuronai:provider_model:read`, `write`; `neuronai:knowledge:read` | the catalogues and the knowledge tools |
+| Permission | Constant on `Dmstr\NeuronAiBundle\Security\Permissions` | Operations |
+|---|---|---|
+| `neuronai:conversation:list` | `CONVERSATION_LIST` | `GET /api/conversations`, `GET /api/messages` (own conversations, see [Owner attributes](#owner-attributes)) |
+| `neuronai:conversation:create` | `CONVERSATION_CREATE` | `POST /api/conversations` |
+| `neuronai:conversation:read_any` | `READ_ANY` | `GET /api/conversations/{id}`, `GET /api/messages/{id}` and `GET /api/conversations/{id}/replay_run` of every owner; every owner's conversations in the lists; the `conversation:admin` fields on `GET /api/conversations` and `GET /api/conversations/{id}` |
+| `neuronai:conversation:delete_any` | `DELETE_ANY` | `DELETE /api/conversations/{id}` of every owner |
+| `neuronai:conversation:read_payload` | `READ_PAYLOAD` | `providerPayload` on `GET /api/messages/{id}` |
+| `neuronai:conversation:read_eval` | `READ_EVAL` | `GET /api/conversations/{id}`, `GET /api/messages/{id}` and `GET /api/conversations/{id}/replay_run` of every evaluation and replay conversation, and these conversations in the lists |
+| `neuronai:artifact:write` | `ARTIFACT_WRITE` | the tools `write_file` and `edit_file` in the turns of an own agent conversation (see [Artifact tools](artifacts.md)) |
+| `neuronai:collection:read` | `COLLECTION_READ` | `GET /api/admin/collections`, `GET /api/admin/collections/{id}` |
+| `neuronai:collection:write` | `COLLECTION_WRITE` | `POST /api/admin/collections`, `PUT`, `PATCH`, `DELETE /api/admin/collections/{id}`, `POST /api/admin/collections/{id}/reindex`, `POST /api/admin/collections/{id}/reindex/cancel` |
+| `neuronai:collection:lock` | `COLLECTION_LOCK` | `POST /api/admin/collections/{id}/lock` |
+| `neuronai:collection:unlock` | `COLLECTION_UNLOCK` | `POST /api/admin/collections/{id}/unlock` |
+| `neuronai:agent:read` | `AGENT_READ` | `GET /api/agents`, `GET /api/agents/{id}`, `GET /api/agent_versions`, `GET /api/agent_versions/{id}` |
+| `neuronai:agent:write` | `AGENT_WRITE` | `POST /api/agents`, `PATCH /api/agents/{id}`, `POST /api/agents/{id}/publish`, `POST /api/agents/{id}/rollback` |
+| `neuronai:agent:chat` | `AGENT_CHAT` | `POST /api/agents/{id}/chat`, `GET /api/v1/models`, `POST /api/v1/chat/completions` |
+| `neuronai:agent:chat_candidate` | `AGENT_CHAT_CANDIDATE` | `POST /api/agents/{id}/chat` with `target` `candidate`, on top of `neuronai:agent:chat` |
+| `neuronai:mcp_connection:use_restricted` | `MCP_CONNECTION_USE_RESTRICTED` | a [restricted](mcp.md#configuration-schema) MCP connection in the `mcpConnections` of `POST /api/conversations` without an agent and of `Chat\ChatService::chat()` |
+| `neuronai:eval:read` | `EVAL_READ` | `GET` on `/api/eval_questions`, `/api/eval_runs`, `/api/eval_results`, `/api/evaluations`, `/api/suggestions` and their items |
+| `neuronai:eval:write` | `EVAL_WRITE` | `POST /api/eval_questions`, `PATCH`, `DELETE /api/eval_questions/{id}`, `POST /api/eval_questions/{id}/execute`, `POST /api/eval_runs/start`, `POST /api/eval_runs/{id}/cancel`, `POST /api/eval_results/{id}/evaluate`, `PATCH /api/suggestions/{id}`, `POST /api/conversations/{id}/replay`, `POST /api/conversations/{id}/replay_run/cancel` |
+| `neuronai:eval:rate` | `EVAL_RATE` | `POST /api/eval_results/{id}/rate` |
+| `neuronai:eval:compare` | `EVAL_COMPARE` | `GET /api/eval_runs/{id}/compare/{baselineId}` |
+| `neuronai:feedback:read` | `FEEDBACK_READ` | `GET /api/feedback`, `GET /api/feedback/{id}` |
+| `neuronai:feedback:submit_reviewer` | `FEEDBACK_SUBMIT_REVIEWER` | `POST /api/feedback` as `reviewer` (otherwise as `enduser`) |
+| `neuronai:feedback:review` | `FEEDBACK_REVIEW` | `PATCH /api/feedback/{id}` (review status and note) |
+| `neuronai:mcp_tool:read` | `MCP_TOOL_READ` | `GET /api/refs/mcp_tools`, `GET /api/refs/mcp_tools/{id}` |
+| `neuronai:mcp_tool:write` | `MCP_TOOL_WRITE` | `POST /api/refs/mcp_tools/scan`, `POST /api/refs/mcp_tools/{id}/sync` |
+| `neuronai:provider_model:read` | `PROVIDER_MODEL_READ` | `GET /api/refs/provider_models`, `GET /api/refs/provider_models/{id}`, `GET /api/refs/provider_models/{id}/options_schema` |
+| `neuronai:provider_model:write` | `PROVIDER_MODEL_WRITE` | `POST /api/refs/provider_models/scan`, `POST /api/refs/provider_models/{id}/sync` |
+| `neuronai:knowledge:read` | `KNOWLEDGE_READ` | the MCP tools `rag_list_collections`, `rag_search` and `rag_get_context` (see [RAG tools over MCP](mcp.md#rag-tools-over-mcp)) |
+
+The paths assume the `/api` prefix under which the application imports the bundle's routes and API resources.
 
 ## Owner attributes
 
@@ -50,6 +69,16 @@ za7_core:
         'neuronai:agent:write': [ROLE_ADMIN]
         'neuronai:agent:chat': [ROLE_ADMIN]
         # … one entry per permission the role should hold
+```
+
+A host without such a platform bundle keeps the same map as a plain container parameter, `za7_core.permissions`, and has its own voter read it (the test kernel of this bundle does so, see [A minimal voter](#a-minimal-voter)); the registered strings can be collected from the tag into a second parameter, `za7_core.permissions.registered`, to check the map's keys against:
+
+```yaml
+# config/services.yaml
+parameters:
+    za7_core.permissions:
+        'neuronai:conversation:read_any': [ROLE_ADMIN]
+        'neuronai:agent:read': [ROLE_ADMIN, ROLE_EDITOR]
 ```
 
 Without any voter that supports the permissions, all access is denied: 403 for authenticated requests, administrators included, and 401 or a login redirect for anonymous ones. This is deliberate: a missing voter fails closed.
@@ -85,6 +114,48 @@ final class NeuronAiVoter extends Voter
 }
 ```
 
-With autoconfiguration the voter is registered automatically. `getRoleNames()` does not resolve the role hierarchy; inject `RoleHierarchyInterface` if a parent role should grant the permissions too. The principal of a capability token carries no role, so this voter never grants it anything. The test kernel of this bundle uses a voter of the same shape with a permission map, `tests/Kernel/TestPermissionVoter.php`.
+With autoconfiguration the voter is registered automatically. `getRoleNames()` does not resolve the role hierarchy; inject `RoleHierarchyInterface` if a parent role should grant the permissions too. The principal of a capability token carries no role, so this voter never grants it anything. To grant by the parameter `za7_core.permissions` instead of one fixed role, inject the map and compare it with the token's reachable roles:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+namespace App\Security;
+
+use Dmstr\NeuronAiBundle\Security\Permissions;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
+use Symfony\Component\Security\Core\Authorization\Voter\Vote;
+use Symfony\Component\Security\Core\Authorization\Voter\Voter;
+use Symfony\Component\Security\Core\Role\RoleHierarchyInterface;
+
+/** @extends Voter<string, mixed> */
+final class PermissionMapVoter extends Voter
+{
+    /** @param array<string, list<string>> $map permission => roles that grant it */
+    public function __construct(
+        private readonly RoleHierarchyInterface $roleHierarchy,
+        #[Autowire(param: 'za7_core.permissions')]
+        private readonly array $map,
+    ) {
+    }
+
+    protected function supports(string $attribute, mixed $subject): bool
+    {
+        return \in_array($attribute, Permissions::REGISTERED, true);
+    }
+
+    protected function voteOnAttribute(string $attribute, mixed $subject, TokenInterface $token, ?Vote $vote = null): bool
+    {
+        $granting = $this->map[$attribute] ?? [];
+
+        return null !== $token->getUser() && [] !== $granting
+            && [] !== array_intersect($granting, $this->roleHierarchy->getReachableRoleNames($token->getRoleNames()));
+    }
+}
+```
+
+The test kernel of this bundle uses a voter of this shape, `tests/Kernel/TestPermissionVoter.php`; it takes the registered strings from `za7_core.permissions.registered`, which `TestKernel::process()` fills from the tag `za7_core.permission`.
 
 See also: [conversations.md](conversations.md), [anonymous-and-public-access.md](anonymous-and-public-access.md), [evaluation.md](evaluation.md)
