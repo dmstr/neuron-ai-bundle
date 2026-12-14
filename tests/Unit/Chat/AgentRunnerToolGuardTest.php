@@ -16,6 +16,8 @@ use Dmstr\NeuronAiBundle\Chat\AgentRunOptions;
 use Dmstr\NeuronAiBundle\Chat\ChatService;
 use Dmstr\NeuronAiBundle\Chat\GuardedTool;
 use Dmstr\NeuronAiBundle\Chat\ToolArgumentGuard;
+use Dmstr\NeuronAiBundle\Chat\ToolInputRefused;
+use Dmstr\NeuronAiBundle\Chat\ToolInputRewriter;
 use Dmstr\NeuronAiBundle\Conversation\NoKnowledgeBaseContextSource;
 use Dmstr\NeuronAiBundle\Conversation\ProviderSelection;
 use Dmstr\NeuronAiBundle\Conversation\StructuredAnswerValidator;
@@ -51,7 +53,9 @@ use PHPUnit\Framework\TestCase;
  * error and never reaches the transport, not even the handshake; an allowed
  * call does handshake and `tools/call`; the run goes on after a refusal;
  * every tool of the configuration is guarded, MCP or not; without a guard
- * the run is unchanged.
+ * the run is unchanged. With additional arguments and a rewriter (the
+ * `PROJECT_*` guard over `1026`): what reaches `tools/call` is asserted on
+ * the recorded request, and a refused call sends nothing.
  */
 final class AgentRunnerToolGuardTest extends TestCase
 {
@@ -68,6 +72,27 @@ final class AgentRunnerToolGuardTest extends TestCase
     ];
 
     private const array ALLOWED = ['acme/app', 'acme/platform/backend', 42];
+
+    private const array PROJECT_ARGUMENTS = [
+        'get_issue' => 'project_id',
+        'move_issue' => 'project_id',
+        'link_issue' => 'project',
+        'copy_issue' => 'project_id',
+        'create_note' => 'project_id',
+    ];
+
+    private const array PROJECT_ADDITIONAL = [
+        'move_issue' => ['target_project_id'],
+        'link_issue' => ['target_project'],
+        'copy_issue' => ['target'],
+    ];
+
+    private const array PROJECT_ALLOWED = ['1026'];
+
+    private const array NOTE = ['project_id' => 1026, 'title' => 'Fix <b>it</b>', 'labels' => ['bug', 'ui']];
+
+    /** @var list<array{string, array<string, mixed>}> tool name and inputs of every rewriter call */
+    private array $rewrites = [];
 
     private FakeProviderFactory $factory;
 
@@ -327,6 +352,271 @@ final class AgentRunnerToolGuardTest extends TestCase
     }
 
     /**
+     * @param array<string, mixed> $inputs
+     */
+    #[DataProvider('additionalValues')]
+    public function testAdditionalArgumentDecidesWhetherTheCallReachesTheTransport(string $tool, array $inputs, ?array $sent): void
+    {
+        $this->fake->queueToolResult('done');
+        $this->factory->queueToolCall($tool, $inputs)->queueAnswer('Answer.');
+
+        $result = $this->guardedRun('Go.', guard: $this->projectGuard());
+
+        self::assertSame('Answer.', $result->answer);
+        [[$name, $text, $error]] = $this->toolResults(1);
+        self::assertSame($tool, $name);
+        if (null === $sent) {
+            self::assertTrue($error, $text);
+            self::assertSame(0, $this->fake->getRequestCount(), 'A refused call sends nothing, no handshake either.');
+
+            return;
+        }
+        self::assertFalse($error, $text);
+        self::assertSame(self::HANDSHAKE_AND_CALL, $this->fake->getMethods());
+        self::assertSame($sent, $this->fake->getRequests(null, 'tools/call')[0]['request']['params']['arguments']);
+    }
+
+    /**
+     * Tool, inputs of the model, and the arguments `tools/call` receives
+     * (null: refused, nothing sent). `move_issue` declares integer
+     * properties, `link_issue` string properties.
+     *
+     * @return iterable<string, array{string, array<string, mixed>, array<string, mixed>|null}>
+     */
+    public static function additionalValues(): iterable
+    {
+        yield 'integer: absent' => ['move_issue', ['project_id' => 1026, 'iid' => 1], ['project_id' => 1026, 'iid' => 1]];
+        yield 'integer: null' => ['move_issue', ['project_id' => 1026, 'target_project_id' => null], ['project_id' => 1026]];
+        yield 'integer: equal as int' => ['move_issue', ['project_id' => 1026, 'target_project_id' => 1026], ['project_id' => 1026, 'target_project_id' => 1026]];
+        yield 'integer: equal as digit string' => ['move_issue', ['project_id' => 1026, 'target_project_id' => '1026'], ['project_id' => 1026, 'target_project_id' => 1026]];
+        yield 'integer: foreign id' => ['move_issue', ['project_id' => 1026, 'target_project_id' => 7], null];
+        yield 'integer: foreign id as string' => ['move_issue', ['project_id' => 1026, 'target_project_id' => '7'], null];
+        yield 'integer: path' => ['move_issue', ['project_id' => 1026, 'target_project_id' => 'group/project'], null];
+        yield 'integer: array' => ['move_issue', ['project_id' => 1026, 'target_project_id' => [1026]], null];
+        yield 'integer: true' => ['move_issue', ['project_id' => 1026, 'target_project_id' => true], null];
+        yield 'integer: float with a fraction' => ['move_issue', ['project_id' => 1026, 'target_project_id' => 1026.5], null];
+        // The cast decides, as for the mapped argument: the tool sends 1026.
+        yield 'integer: float 1026.0, cast to 1026' => ['move_issue', ['project_id' => 1026, 'target_project_id' => 1026.0], ['project_id' => 1026, 'target_project_id' => 1026]];
+        yield 'integer: padded "1026 ", cast to 1026' => ['move_issue', ['project_id' => 1026, 'target_project_id' => '1026 '], ['project_id' => 1026, 'target_project_id' => 1026]];
+        yield 'integer: foreign mapped argument' => ['move_issue', ['project_id' => 7, 'target_project_id' => 1026], null];
+        yield 'string: absent' => ['link_issue', ['project' => '1026'], ['project' => '1026']];
+        yield 'string: null' => ['link_issue', ['project' => '1026', 'target_project' => null], ['project' => '1026']];
+        yield 'string: equal as int' => ['link_issue', ['project' => '1026', 'target_project' => 1026], ['project' => '1026', 'target_project' => '1026']];
+        yield 'string: equal as digit string' => ['link_issue', ['project' => 1026, 'target_project' => '1026'], ['project' => '1026', 'target_project' => '1026']];
+        yield 'string: foreign id' => ['link_issue', ['project' => '1026', 'target_project' => '7'], null];
+        yield 'string: path' => ['link_issue', ['project' => '1026', 'target_project' => 'group/project'], null];
+        yield 'string: padded "1026 "' => ['link_issue', ['project' => '1026', 'target_project' => '1026 '], null];
+        yield 'string: leading zero' => ['link_issue', ['project' => '1026', 'target_project' => '01026'], null];
+        yield 'string: empty' => ['link_issue', ['project' => '1026', 'target_project' => ''], null];
+        yield 'string: array' => ['link_issue', ['project' => '1026', 'target_project' => ['1026']], null];
+        yield 'string: true' => ['link_issue', ['project' => '1026', 'target_project' => true], null];
+        // The cast decides, as for the mapped argument: the tool sends "1026".
+        yield 'string: float 1026.0, cast to "1026"' => ['link_issue', ['project' => '1026', 'target_project' => 1026.0], ['project' => '1026', 'target_project' => '1026']];
+        yield 'string: float with a fraction' => ['link_issue', ['project' => '1026', 'target_project' => 1026.5], null];
+        yield 'not declared, absent' => ['copy_issue', ['project_id' => 1026], null];
+        yield 'not declared, allowed value' => ['copy_issue', ['project_id' => 1026, 'target' => 1026], null];
+    }
+
+    public function testAdditionalArgumentTheSchemaDoesNotDeclareIsRefusedByName(): void
+    {
+        $this->factory->queueToolCall('copy_issue', ['project_id' => 1026])->queueAnswer('Answer.');
+
+        $this->guardedRun('Go.', guard: $this->projectGuard());
+
+        self::assertSame([['copy_issue', 'Tool "copy_issue" is refused: it does not declare the argument "target".', true]], $this->toolResults(1));
+        self::assertSame(0, $this->fake->getRequestCount());
+    }
+
+    public function testForeignAdditionalArgumentIsRefusedWithItsName(): void
+    {
+        $this->factory->queueToolCall('move_issue', ['project_id' => 1026, 'target_project_id' => 7])->queueAnswer('Answer.');
+
+        $this->guardedRun('Go.', guard: $this->projectGuard());
+
+        self::assertSame([['move_issue', 'Tool "move_issue" is refused: the value of the argument "target_project_id" is not allowed in this run.', true]], $this->toolResults(1));
+        self::assertSame(0, $this->fake->getRequestCount());
+    }
+
+    /**
+     * @param \Closure(array<string, mixed>): array<string, mixed> $rewrite
+     * @param array<string, mixed>                                 $sent
+     */
+    #[DataProvider('acceptedRewrites')]
+    public function testRewrittenInputReachesTheTransport(\Closure $rewrite, array $sent): void
+    {
+        $this->fake->queueToolResult('created');
+        $this->factory->queueToolCall('create_note', self::NOTE)->queueAnswer('Created.');
+
+        $this->guardedRun('Note.', guard: $this->projectGuard(static fn (string $tool, array $inputs): array => $rewrite($inputs)));
+
+        self::assertSame([['create_note', self::NOTE]], $this->rewrites, 'The rewriter gets the tool name and the bound inputs.');
+        self::assertSame(self::HANDSHAKE_AND_CALL, $this->fake->getMethods());
+        self::assertSame(['name' => 'create_note', 'arguments' => $sent], $this->fake->getRequests(null, 'tools/call')[0]['request']['params']);
+        self::assertSame([['create_note', 'created', false]], $this->toolResults(1));
+    }
+
+    /**
+     * @return iterable<string, array{\Closure(array<string, mixed>): array<string, mixed>, array<string, mixed>}>
+     */
+    public static function acceptedRewrites(): iterable
+    {
+        yield 'unchanged' => [static fn (array $inputs): array => $inputs, self::NOTE];
+        yield 'string changed' => [static fn (array $inputs): array => array_replace($inputs, ['title' => 'Fix it']), array_replace(self::NOTE, ['title' => 'Fix it'])];
+        yield 'list of strings changed' => [static fn (array $inputs): array => array_replace($inputs, ['labels' => ['Bug', 'UI']]), array_replace(self::NOTE, ['labels' => ['Bug', 'UI']])];
+        yield 'both changed' => [static fn (array $inputs): array => array_replace($inputs, ['title' => '', 'labels' => ['', 'ui']]), array_replace(self::NOTE, ['title' => '', 'labels' => ['', 'ui']])];
+        yield 'keys reordered' => [static fn (array $inputs): array => array_reverse($inputs, true), self::NOTE];
+    }
+
+    public function testRewriterSeesTheBoundInputs(): void
+    {
+        $this->fake->queueToolResult('created');
+        $this->factory->queueToolCall('create_note', ['project_id' => '1026'] + self::NOTE)->queueAnswer('Created.');
+
+        $this->guardedRun('Note.', guard: $this->projectGuard(static fn (string $tool, array $inputs): array => $inputs));
+
+        self::assertSame([['create_note', self::NOTE]], $this->rewrites, 'The integer property has cast "1026" to 1026.');
+        self::assertSame(self::NOTE, $this->fake->getRequests(null, 'tools/call')[0]['request']['params']['arguments']);
+    }
+
+    /**
+     * @param array<string, mixed>                                 $inputs
+     * @param \Closure(array<string, mixed>): array<string, mixed> $rewrite
+     */
+    #[DataProvider('refusedRewrites')]
+    public function testRefusedRewriteSendsNothing(string $tool, array $inputs, \Closure $rewrite, string $expected): void
+    {
+        $this->fake->queueToolResult('done');
+        $this->factory->queueToolCall($tool, $inputs)->queueAnswer('Answer.');
+
+        $this->guardedRun('Go.', guard: $this->projectGuard(static fn (string $name, array $bound): array => $rewrite($bound)));
+
+        self::assertCount(1, $this->rewrites);
+        self::assertSame([[$tool, $expected, true]], $this->toolResults(1));
+        self::assertSame(0, $this->fake->getRequestCount());
+    }
+
+    /**
+     * @return iterable<string, array{string, array<string, mixed>, \Closure(array<string, mixed>): array<string, mixed>, string}>
+     */
+    public static function refusedRewrites(): iterable
+    {
+        $type = static fn (string $argument): string => \sprintf('Tool "create_note" is refused: the rewritten input changes the type of the argument "%s".', $argument);
+        $keys = 'Tool "create_note" is refused: the rewritten input adds or removes arguments.';
+
+        yield 'mapped argument changed' => ['create_note', self::NOTE, static fn (array $inputs): array => ['project_id' => 7] + $inputs, 'Tool "create_note" is refused: the rewritten input changes the argument "project_id".'];
+        yield 'mapped argument to its digit string' => ['create_note', self::NOTE, static fn (array $inputs): array => ['project_id' => '1026'] + $inputs, 'Tool "create_note" is refused: the rewritten input changes the argument "project_id".'];
+        yield 'additional argument changed' => ['move_issue', ['project_id' => 1026, 'target_project_id' => 1026], static fn (array $inputs): array => ['target_project_id' => 7] + $inputs, 'Tool "move_issue" is refused: the rewritten input changes the argument "target_project_id".'];
+        yield 'absent additional argument added' => ['move_issue', ['project_id' => 1026], static fn (array $inputs): array => $inputs + ['target_project_id' => 1026], 'Tool "move_issue" is refused: the rewritten input adds or removes arguments.'];
+        yield 'key added' => ['create_note', self::NOTE, static fn (array $inputs): array => $inputs + ['assignee' => 'root'], $keys];
+        yield 'key removed' => ['create_note', self::NOTE, static fn (array $inputs): array => array_diff_key($inputs, ['labels' => true]), $keys];
+        yield 'string to int' => ['create_note', self::NOTE, static fn (array $inputs): array => ['title' => 5] + $inputs, $type('title')];
+        yield 'string to null' => ['create_note', self::NOTE, static fn (array $inputs): array => ['title' => null] + $inputs, $type('title')];
+        yield 'string to list' => ['create_note', self::NOTE, static fn (array $inputs): array => ['title' => ['Fix it']] + $inputs, $type('title')];
+        yield 'list shortened' => ['create_note', self::NOTE, static fn (array $inputs): array => ['labels' => ['bug']] + $inputs, $type('labels')];
+        yield 'list lengthened' => ['create_note', self::NOTE, static fn (array $inputs): array => ['labels' => ['bug', 'ui', 'x']] + $inputs, $type('labels')];
+        yield 'list element type' => ['create_note', self::NOTE, static fn (array $inputs): array => ['labels' => ['bug', 2]] + $inputs, $type('labels')];
+        yield 'list to string' => ['create_note', self::NOTE, static fn (array $inputs): array => ['labels' => 'bug,ui'] + $inputs, $type('labels')];
+    }
+
+    public function testRewriterRefusalIsTheToolError(): void
+    {
+        $this->factory->queueToolCall('create_note', self::NOTE)->queueAnswer('Answer.');
+
+        $this->guardedRun('Go.', guard: $this->projectGuard(static fn (): never => throw new ToolInputRefused('The title must not hold markup.')));
+
+        self::assertCount(1, $this->rewrites);
+        self::assertSame([['create_note', 'The title must not hold markup.', true]], $this->toolResults(1));
+        self::assertSame(0, $this->fake->getRequestCount());
+    }
+
+    public function testOtherRewriterExceptionRefusesWithoutLeakingItsMessage(): void
+    {
+        $this->factory->queueToolCall('create_note', self::NOTE)->queueAnswer('Answer.');
+
+        $this->guardedRun('Go.', guard: $this->projectGuard(static fn (): never => throw new \RuntimeException('connection to sanitizer at 10.0.0.5 failed')));
+
+        [[$name, $text, $error]] = $this->toolResults(1);
+        self::assertSame(['create_note', 'Tool "create_note" is refused: its input could not be checked.', true], [$name, $text, $error]);
+        self::assertStringNotContainsString('10.0.0.5', $text);
+        self::assertSame(0, $this->fake->getRequestCount());
+    }
+
+    /**
+     * The trap: `iid` "abc" fails the integer cast, so the bound inputs stay
+     * the raw ones and the tool is marked invalid. The rewriter's "clean"
+     * result would pass the validation and make a fresh setInputs() valid;
+     * it is never asked, and the call ends as the framework's input error.
+     */
+    public function testInvalidCallStaysAnErrorDespiteARewriter(): void
+    {
+        $raw = ['project_id' => 1026, 'iid' => 'abc'];
+        $clean = ['project_id' => 1026, 'iid' => '1'];
+        $guard = $this->projectGuard(static fn (): array => $clean);
+        self::assertNull($guard->rewriteRefusal('get_issue', $raw, $clean), 'The clean result alone would be accepted.');
+        $this->factory->queueToolCall('get_issue', $raw)->queueAnswer('Answer.');
+
+        $this->guardedRun('Go.', guard: $guard);
+
+        self::assertSame([], $this->rewrites);
+        [[, $text, $error]] = $this->toolResults(1);
+        self::assertTrue($error);
+        self::assertStringContainsString('"iid"', $text);
+        self::assertSame(0, $this->fake->getRequestCount());
+    }
+
+    /**
+     * @param array<string, mixed> $inputs
+     */
+    #[DataProvider('refusedBeforeTheRewriter')]
+    public function testRefusedCallNeverReachesTheRewriter(string $tool, array $inputs, string $expected): void
+    {
+        $this->factory->queueToolCall($tool, $inputs)->queueAnswer('Answer.');
+
+        $this->guardedRun('Go.', guard: $this->projectGuard(static fn (string $name, array $bound): array => $bound));
+
+        self::assertSame([], $this->rewrites);
+        self::assertSame([[$tool, $expected, true]], $this->toolResults(1));
+        self::assertSame(0, $this->fake->getRequestCount());
+    }
+
+    /**
+     * @return iterable<string, array{string, array<string, mixed>, string}>
+     */
+    public static function refusedBeforeTheRewriter(): iterable
+    {
+        yield 'foreign project' => ['create_note', ['project_id' => 7] + self::NOTE, 'Tool "create_note" is refused: the value of the argument "project_id" is not allowed in this run.'];
+        yield 'missing project' => ['move_issue', ['iid' => 1], 'Tool "move_issue" is refused: the argument "project_id" is missing.'];
+        yield 'foreign additional project' => ['move_issue', ['project_id' => 1026, 'target_project_id' => 7], 'Tool "move_issue" is refused: the value of the argument "target_project_id" is not allowed in this run.'];
+        yield 'tool not in the map' => ['server_info', [], 'Tool "server_info" is refused: it is not available in this run.'];
+    }
+
+    /**
+     * The `PROJECT_*` guard; with $rewrite, a rewriter that records every
+     * call in {@see $rewrites} before delegating.
+     *
+     * @param (\Closure(string, array<string, mixed>): array<string, mixed>)|null $rewrite
+     */
+    private function projectGuard(?\Closure $rewrite = null): ToolArgumentGuard
+    {
+        $rewriter = null === $rewrite ? null : new readonly class($rewrite, function (string $tool, array $inputs): void {
+            $this->rewrites[] = [$tool, $inputs];
+        }) implements ToolInputRewriter {
+            public function __construct(private \Closure $rewrite, private \Closure $record)
+            {
+            }
+
+            public function rewrite(string $tool, array $inputs): array
+            {
+                ($this->record)($tool, $inputs);
+
+                return ($this->rewrite)($tool, $inputs);
+            }
+        };
+
+        return new ToolArgumentGuard(self::PROJECT_ARGUMENTS, self::PROJECT_ALLOWED, self::PROJECT_ADDITIONAL, $rewriter);
+    }
+
+    /**
      * @param list<string> $terminalTools
      */
     private function guardedRun(string $question, array $terminalTools = [], ?int $maxToolCalls = null, ?ToolArgumentGuard $guard = null): AgentChatResult
@@ -404,6 +694,10 @@ final class AgentRunnerToolGuardTest extends TestCase
      *  - `submit_report(project: string)`
      *  - `search_all(query: string)`: guarded by `tenant`, which it does not declare
      *  - `server_info()`: no arguments, not in the map
+     *  - `move_issue(project_id?: integer, target_project_id?: integer, iid?: integer)`
+     *  - `link_issue(project?: string, target_project?: string)`
+     *  - `copy_issue(project_id?: integer)`: guarded with the additional `target`, which it does not declare
+     *  - `create_note(project_id: integer, title: string, labels: list<string>)`, all required
      *  - `local_note(project: string)`: a {@see CallbackTool}
      *
      * @param list<string> $terminalTools
@@ -419,6 +713,10 @@ final class AgentRunnerToolGuardTest extends TestCase
             $connector->createCatalogueTool('submit_report', 'Files the report.', ['type' => 'object', 'properties' => ['project' => $string], 'required' => ['project']]),
             $connector->createCatalogueTool('search_all', 'Searches everything.', ['type' => 'object', 'properties' => ['query' => $string], 'required' => ['query']]),
             $connector->createCatalogueTool('server_info', 'Describes the server.', ['type' => 'object']),
+            $connector->createCatalogueTool('move_issue', 'Moves an issue to another project.', ['type' => 'object', 'properties' => ['project_id' => $integer, 'target_project_id' => $integer, 'iid' => $integer]]),
+            $connector->createCatalogueTool('link_issue', 'Links an issue to another project.', ['type' => 'object', 'properties' => ['project' => $string, 'target_project' => $string]]),
+            $connector->createCatalogueTool('copy_issue', 'Copies an issue.', ['type' => 'object', 'properties' => ['project_id' => $integer]]),
+            $connector->createCatalogueTool('create_note', 'Creates a note.', ['type' => 'object', 'properties' => ['project_id' => $integer, 'title' => $string, 'labels' => ['type' => 'array', 'items' => $string]], 'required' => ['project_id', 'title', 'labels']]),
             new CallbackTool('local_note', 'Notes something.', function (?string $project = null): string {
                 $this->localCalls[] = ['project' => $project];
 

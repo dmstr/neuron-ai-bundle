@@ -1526,7 +1526,7 @@ The entries, each one step further down:
 | `maxToolCalls` | null | request bound; may only lower the resolved tool-call bound |
 | `rules` | true | evaluate the version's pre-answer rules on the last user message |
 | `gates` | true | run the version's answer gates |
-| `toolGuard` | null | a `Chat\ToolArgumentGuard` that checks one argument of every tool call of the run (see [Tool argument guard](#tool-argument-guard)); null runs the tools unchanged |
+| `toolGuard` | null | a `Chat\ToolArgumentGuard` that checks the mapped argument, and optionally further arguments, of every tool call of the run and may hand the inputs to a rewriter (see [Tool argument guard](#tool-argument-guard)); null runs the tools unchanged |
 | `systemBlock` | null | an additional system block of this run, sent verbatim (see [Per-run system block](#per-run-system-block)); null or a string that is empty after `trim()` sends none |
 
 ```php
@@ -1560,7 +1560,7 @@ The block reaches only the answer call: a pre-answer rule that answers or refuse
 
 ### Tool argument guard
 
-`Chat\ToolArgumentGuard` is an optional per-run check on one argument of every tool call, for a tool server whose credentials see more tenants than the caller: a connection with a service account can reach every project the account can, while one run should only touch the projects it was started for. The caller names, per tool, the one argument that identifies the tenant or project of a call, and the values the run may use. With the guard as `AgentRunOptions::$toolGuard`, the runner replaces every tool of the run by a `Chat\GuardedTool` (on a copy of the configuration, `TurnConfiguration::withTools()`), which asks the guard before the wrapped tool runs. `agent_chat`, the OpenAI-compatible API and the judge run without a guard; it is meant for callers of the runner that know the allowed values.
+`Chat\ToolArgumentGuard` is an optional per-run check on the mapped argument, and optionally further arguments, of every tool call, for a tool server whose credentials see more tenants than the caller: a connection with a service account can reach every project the account can, while one run should only touch the projects it was started for. The caller names, per tool, the argument that identifies the tenant or project of a call (optionally further ones, such as a target project), and the values the run may use. With the guard as `AgentRunOptions::$toolGuard`, the runner replaces every tool of the run by a `Chat\GuardedTool` (on a copy of the configuration, `TurnConfiguration::withTools()`), which asks the guard before the wrapped tool runs. `agent_chat`, the OpenAI-compatible API and the judge run without a guard; it is meant for callers of the runner that know the allowed values.
 
 ```php
 use Dmstr\NeuronAiBundle\Chat\AgentRunOptions;
@@ -1581,12 +1581,60 @@ The decision is fail-closed:
 - Only an `int` or a `string` is a value; booleans, floats, arrays and objects are refused.
 - The value, as a string, must equal an allowed value exactly: no trimming, no case folding, no URL decoding. Which spellings are valid is entirely the allowed set (an allowed `42` matches int 42 and string `"42"`; `acme%2Fapp` or `Acme/App` only when listed). An empty set refuses every call.
 - The constructor throws `\InvalidArgumentException` for an empty tool or argument name and for an allowed value that is neither int nor string.
+- Optionally, further project arguments per tool and an input rewrite hook (below) extend the check; both are off by default.
 
 A refused call never reaches the wrapped tool: an MCP tool neither connects (no handshake) nor sends `tools/call`. Its result is a tool error (`ToolOutput::error()`) with the reason, for example `Tool "list_issues" is refused: the value of the argument "project" is not allowed in this run.`, never a thrown exception; the reason does not echo the allowed values. The run goes on, so the model can answer without the data, and refused calls count against the tool-call bound like any other call; a refused call of a terminal tool does not end the turn. Every tool of the run is wrapped, MCP or not. A tool name the model invents that is not offered at all never becomes a tool of the run: the provider layer of neuron-ai rejects the response, and the turn fails with a `ProviderException` before any tool runs.
 
 **Cast values.** The check runs on the inputs as the tool has bound them, that is after the cast by its declared property types: a `string` property turns int 42 into `"42"`, an `integer` property turns `"42"` into 42. With `42` allowed, a float `42.0` on a `string` property passes (it becomes `"42"`), and so does `"42"` on an `integer` property, because that is what the tool would send; a float `42.5` stays refused. The guard compares what the tool sends, not what the model wrote.
 
-**Not an access layer for connections or collections.** The guard is unrelated to [restricted connections](#configuration-schema) (`Mcp\McpConnectionRestriction`, permission `neuronai:mcp_connection:use_restricted`) and to retrieval scopes (`Agent\RetrievalScope`, the [scope](#scope) of the RAG tools with `Mcp\Server\CollectionScopeResolver`): it neither decides which connections or collections a version may use nor changes them, it only checks one argument of the calls of one run. The other arguments of a call and the tool's result remain the server's business.
+**Additional arguments.** A tool that names a second tenant or project next to the mapped one (a `target_project_id` next to `project_id`, a source and a target) lists those argument names in the optional third constructor argument, tool name => list of argument names. The mapped argument is checked first, exactly as above; then every additional argument of the called tool, fail-closed:
+
+- An additional argument the tool's schema does not declare refuses the call, whether the model sent it or not, because the map then does not match the tool.
+- An absent or null additional argument is fine: the call concerns only the mapped tenant.
+- Any other value gets exactly the check of the mapped argument, on the cast value: only an `int` or a `string`, and as a string it must equal an allowed value. With `1026` allowed, int 1026 and `"1026"` pass on an `integer` and on a `string` property; a foreign ID, a path like `group/project`, an empty string, an array or `true` are refused. The cast decides as for the mapped argument: an `integer` property turns `"1026 "` and `1026.0` into 1026, a `string` property turns `1026.0` into `"1026"`, and those pass; `"1026 "` on a `string` property is refused.
+- The constructor throws `\InvalidArgumentException` for an empty or non-string name, a value that is not a list, an entry for a tool that has no mapped argument, and an additional argument equal to the tool's mapped argument.
+
+```php
+$guard = new ToolArgumentGuard(
+    ['move_issue' => 'project_id'],
+    ['1026'],
+    ['move_issue' => ['target_project_id']], // tool name => further project arguments
+);
+```
+
+**Input rewrite.** The optional fourth constructor argument is a `Chat\ToolInputRewriter`, a hook with one method, `rewrite(string $tool, array $inputs): array`: it gets the tool name and the bound (cast) inputs of a call the guard allowed and returns the inputs the tool shall run with. What a rewrite means is up to the host; the bundle only enforces its invariants. `Chat\GuardedTool` applies it in this order:
+
+1. The guard decides first. A refused call stays refused and never reaches the rewriter.
+2. A call whose input the wrapped tool rejected while binding (a missing required argument, a value its property type cannot take) never reaches the rewriter either: its result is the tool's own input error, so a rewrite can never turn an invalid call into a valid one.
+3. The rewriter refuses a call by throwing `Chat\ToolInputRefused`; its message is the tool error the model gets. Any other exception refuses the call too, with the generic reason `Tool "<name>" is refused: its input could not be checked.`, never the exception's message.
+4. The result is validated, and a violation refuses the call: the key set must be identical (no key added, none removed); the value of every guarded argument (the mapped one and every additional one of that tool) must be strictly unchanged, also its type (`1026` does not become `"1026"`); every other value keeps its type: a string stays a string, a list stays a list of the same length whose elements keep their types (recursively), a map keeps its keys, nothing else changes type.
+5. Only a result that differs from the bound inputs is bound again on the wrapped tool, on the clone of this one call; then the tool's input state and the guard are checked again before the tool runs. A wrapped tool that is not a neuron-ai `Tool` (whose input state cannot be read) is refused when its input would change, with `Tool "<name>" is refused: its input cannot be rewritten.`
+
+```php
+use Dmstr\NeuronAiBundle\Chat\ToolInputRefused;
+use Dmstr\NeuronAiBundle\Chat\ToolInputRewriter;
+
+final class TitleRewriter implements ToolInputRewriter
+{
+    public function rewrite(string $tool, array $inputs): array
+    {
+        if (!\is_string($inputs['title'] ?? null)) {
+            return $inputs;
+        }
+        if (str_starts_with($inputs['title'], '/')) {
+            throw new ToolInputRefused('The title must not start with a slash.');
+        }
+
+        return array_replace($inputs, ['title' => strip_tags($inputs['title'])]);
+    }
+}
+
+$guard = new ToolArgumentGuard($arguments, $allowed, $additionalArguments, new TitleRewriter());
+```
+
+The new refusal reasons are `Tool "<name>" is refused: the rewritten input adds or removes arguments.`, `Tool "<name>" is refused: the rewritten input changes the argument "<argument>".` and `Tool "<name>" is refused: the rewritten input changes the type of the argument "<argument>".`, next to the two generic ones above. Like every refusal of the guard, they are silent for the host: nothing is thrown or logged, the run goes on, and the refusal is visible only to the model, as the tool error of that call. Without additional arguments and without a rewriter the guard behaves as in 0.6.0.
+
+**Not an access layer for connections or collections.** The guard is unrelated to [restricted connections](#configuration-schema) (`Mcp\McpConnectionRestriction`, permission `neuronai:mcp_connection:use_restricted`) and to retrieval scopes (`Agent\RetrievalScope`, the [scope](#scope) of the RAG tools with `Mcp\Server\CollectionScopeResolver`): it neither decides which connections or collections a version may use nor changes them, it only checks the guarded arguments of the calls of one run (with a rewriter, it may also have the inputs of a call rewritten). The other arguments of a call and the tool's result remain the server's business.
 
 ### OpenAI-compatible chat API
 

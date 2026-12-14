@@ -41,9 +41,10 @@ use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
  * {@see SourceFreshnessInterface}.
  *
  * With {@see AgentRunOptions::$toolGuard} set, every tool of the
- * configuration runs wrapped in a {@see GuardedTool}: a call whose
- * guarded argument is not allowed is refused before the tool runs and
- * returned to the model as a tool error ({@see ToolArgumentGuard}). The
+ * configuration runs wrapped in a {@see GuardedTool}: a call with a
+ * guarded argument that is not allowed is refused before the tool runs and
+ * returned to the model as a tool error ({@see ToolArgumentGuard}); an
+ * allowed call may first pass the guard's {@see ToolInputRewriter}. The
  * configuration of an {@see AgentRunResult} is then the guarded copy.
  *
  * {@see AgentRunOptions::$systemBlock} reaches the answer call of the turn

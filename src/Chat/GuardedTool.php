@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace Dmstr\NeuronAiBundle\Chat;
 
 use NeuronAI\Exceptions\ToolException;
+use NeuronAI\Tools\Tool;
 use NeuronAI\Tools\ToolInterface;
 use NeuronAI\Tools\ToolOutput;
 use NeuronAI\Tools\ToolPropertyInterface;
@@ -26,6 +27,24 @@ use NeuronAI\Tools\ToolPropertyInterface;
  * tool, so an MCP tool neither connects nor sends; its result is
  * `ToolOutput::error()` with the guard's reason, never a thrown exception,
  * and the run goes on.
+ *
+ * With a {@see ToolArgumentGuard::$rewriter}, an allowed call is then
+ * handed to the rewriter:
+ *  - a call whose input the wrapped tool rejected while binding (neuron-ai
+ *    `Tool::$invalidInput`, which every `setInputs()` resets) never
+ *    reaches the rewriter: its result is the tool's own input error and
+ *    the tool does not run, so a rewrite can never turn an invalid call
+ *    into a valid one;
+ *  - a {@see ToolInputRefused} from the rewriter becomes the tool error
+ *    with its message; any other exception a tool error with a generic
+ *    reason, without its message;
+ *  - the result must pass {@see ToolArgumentGuard::rewriteRefusal()};
+ *  - only a changed result is re-bound on the wrapped tool
+ *    (`setInputs()`, on the per-call clone), and only on a neuron-ai
+ *    `Tool`, whose input state can be read (any other tool is refused when
+ *    its input would change); then the input state and the guard are
+ *    checked again before the wrapped tool runs.
+ * In each refused case the wrapped tool does not run.
  */
 final class GuardedTool implements ToolInterface
 {
@@ -48,15 +67,115 @@ final class GuardedTool implements ToolInterface
 
     public function execute(): void
     {
-        $refusal = $this->guard->refusalFor($this->inner);
-        if (null !== $refusal) {
-            $this->result = ToolOutput::error($refusal);
+        if ($this->refused()) {
+            return;
+        }
 
+        if (null !== $this->guard->rewriter && !$this->rewritten($this->guard->rewriter)) {
             return;
         }
 
         $this->inner->execute();
         $this->result = $this->inner->getResult();
+    }
+
+    /**
+     * Applies $rewriter to the bound inputs of the wrapped tool; returns
+     * false with a tool error stored as the result when the call must not
+     * run.
+     */
+    private function rewritten(ToolInputRewriter $rewriter): bool
+    {
+        $name = $this->inner->getName();
+
+        // An input the tool rejected while binding stays rejected: the
+        // rewriter never sees it, so no rewrite can make the call valid.
+        if ($this->invalidInput()) {
+            return false;
+        }
+
+        $inputs = $this->inner->getInputs();
+        try {
+            $rewritten = $rewriter->rewrite($name, $inputs);
+        } catch (ToolInputRefused $e) {
+            $this->result = ToolOutput::error($e->getMessage());
+
+            return false;
+        } catch (\Throwable) {
+            $this->result = ToolOutput::error(\sprintf('Tool "%s" is refused: its input could not be checked.', $name));
+
+            return false;
+        }
+
+        $refusal = $this->guard->rewriteRefusal($name, $inputs, $rewritten);
+        if (null !== $refusal) {
+            $this->result = ToolOutput::error($refusal);
+
+            return false;
+        }
+
+        if ($rewritten === $inputs) {
+            return true;
+        }
+
+        if (null === self::invalidInputProperty($this->inner)) {
+            $this->result = ToolOutput::error(\sprintf('Tool "%s" is refused: its input cannot be rewritten.', $name));
+
+            return false;
+        }
+
+        $this->inner->setInputs($rewritten);
+
+        return !$this->invalidInput() && !$this->refused();
+    }
+
+    /**
+     * Whether the wrapped tool rejected its bound inputs; if so, stores its
+     * own input error as the result. Unknown for a tool that is not a
+     * neuron-ai `Tool` (false).
+     */
+    private function invalidInput(): bool
+    {
+        $property = self::invalidInputProperty($this->inner);
+        $reason = $property?->getValue($this->inner);
+        if (null === $reason) {
+            return false;
+        }
+
+        $this->result = ToolOutput::error(\is_string($reason) && '' !== $reason ? $reason : \sprintf('Tool "%s" is refused: its input is invalid.', $this->inner->getName()));
+
+        return true;
+    }
+
+    /**
+     * The neuron-ai property that holds why the bound inputs of $tool were
+     * rejected (`Tool::$invalidInput`, protected, no getter), or null when
+     * $tool is no `Tool` or the property does not exist.
+     */
+    private static function invalidInputProperty(ToolInterface $tool): ?\ReflectionProperty
+    {
+        if (!$tool instanceof Tool || !property_exists(Tool::class, 'invalidInput')) {
+            return null;
+        }
+
+        return new \ReflectionProperty(Tool::class, 'invalidInput');
+    }
+
+    /**
+     * Asks the guard about the inputs the wrapped tool has bound; on a
+     * refusal stores `ToolOutput::error()` with the guard's reason as the
+     * result and returns true.
+     */
+    private function refused(): bool
+    {
+        $refusal = $this->guard->refusalFor($this->inner);
+        if (null === $refusal) {
+            return false;
+        }
+
+        $this->result = ToolOutput::error($refusal);
+
+        return true;
     }
 
     public function getName(): string
