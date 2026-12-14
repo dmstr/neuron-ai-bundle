@@ -15,3 +15,5 @@ Agents can keep files across conversations with five scoped file tools of neuron
 - **Configuration**: `artifacts.root` (default `%kernel.project_dir%/var/artifacts`, for example `%env(ARTIFACT_STORAGE_DIR)%` on a persistent volume). The root must exist and be writable by php-fpm; it is never created, so a missing volume means no artifact tools.
 
 Known limits: the toolkit checks paths before its file I/O without `O_NOFOLLOW` (a symlink swapped in between is not caught; there is no tool that creates symlinks), writes of one user are serialised by the lock, but `write_file` overwrites unconditionally, so when two conversations change the same file the last write wins.
+
+See also: [agents.md](agents.md), [configuration.md](configuration.md), [permissions.md](permissions.md)

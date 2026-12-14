@@ -6,7 +6,7 @@
 
 ## Requirements
 
-- PHP >= 8.5 with `ext-json`, `ext-mbstring` and `ext-pdo`
+- PHP >= 8.5 with `ext-json`, `ext-mbstring` and `ext-pdo`; the spreadsheet extractor's dependency `phpoffice/phpspreadsheet` adds `ext-gd`, `ext-zip`, `ext-xml` and further standard extensions (`ext-dom`, `ext-fileinfo`, `ext-iconv`, `ext-simplexml`, `ext-xmlreader`, `ext-xmlwriter`, `ext-zlib`), which Composer checks on install
 - Symfony 7.4 (FrameworkBundle, SecurityBundle, Messenger, Scheduler, RateLimiter, Lock), Doctrine ORM 3 with DBAL 3 and DoctrineMigrationsBundle, `gedmo/doctrine-extensions` (the audited fields are `#[Gedmo\Versioned]`)
 - A database reached through the host's default DBAL connection: PostgreSQL (`ext-pdo_pgsql`) or MySQL >= 8.0.19 (`ext-pdo_mysql`, see [MySQL 8](databases.md#mysql-8)); MariaDB and other databases are not supported
 - API Platform `^4.4.8`
@@ -35,7 +35,7 @@ Register the bundle in `config/bundles.php` after the bundles it builds on (Symf
 Dmstr\NeuronAiBundle\DmstrNeuronAiBundle::class => ['all' => true],
 ```
 
-The bundle prepends its Doctrine ORM mapping (alias `DmstrNeuronAi`), its migrations path (namespace `Dmstr\NeuronAiBundle\Migrations`), the validation mapping `config/validator/ApiConfiguration.xml`, and the cache pool `cache.neuron_provider_tokens`, so the host application configures none of them. API Platform discovers the bundle's resources through the registered bundle (its `src/Entity` directory), and a compiler pass of the bundle adds its other resource directories to `api_platform.resource_class_directories`; the bundle does not touch `api_platform.mapping.paths`, so the application's own paths, or API Platform's default directories when the application sets none, stay as they are. Import the plain Symfony routes (streamed turn and resume, the single execution of an evaluation question, the OpenAI-compatible chat API) below the API prefix:
+The bundle prepends its Doctrine ORM mapping (alias `DmstrNeuronAi`), its migrations path (namespace `Dmstr\NeuronAiBundle\Migrations`), the validation mapping `config/validator/ApiConfiguration.xml`, and the cache pool `cache.neuron_provider_tokens`, so the host application configures none of them. API Platform discovers the bundle's resources through the registered bundle (its `src/Entity` directory), and a compiler pass of the bundle adds its other resource directories to `api_platform.resource_class_directories`; the bundle does not touch `api_platform.mapping.paths`, so the application's own paths, or API Platform's default directories when the application sets none, stay as they are. Import the plain Symfony routes (streamed turn and resume, the single execution of an evaluation question, the share report of public conversations, the OpenAI-compatible chat API) below the API prefix:
 
 ```yaml
 # config/routes/dmstr_neuron_ai.yaml
@@ -83,3 +83,5 @@ services:
 ```
 
 Further interfaces with a bundle default can be replaced for tests or other transports: `Mcp\McpTransportFactoryInterface`, `Security\CurrentJwtProviderInterface`, `Provider\ModelListerInterface`, `Provider\ModelDescriberInterface` and the service `ProviderFactory` (see [Test seams](test-seams.md)).
+
+See also: [configuration.md](configuration.md), [databases.md](databases.md), [permissions.md](permissions.md), [upgrading.md](upgrading.md)

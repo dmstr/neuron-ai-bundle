@@ -245,3 +245,5 @@ The gate calls of a turn share the turn deadline `turn.deadline_seconds`, counte
 - **Answerability cost.** Up to seven extra sequential calls per turn on the version's model, before the answer; the votes use the provider's default sampling, so a single vote (`answerabilityVotes` 1) can flip between identical turns.
 - **Unchecked suggestions.** The follow-up questions are the model's proposal; whether the context can answer them is not verified, and the system prompt is English and not configurable per version.
 - **No gate counts.** Evaluation runs do not aggregate refusals per gate; read them from the `closeReason` of the result conversations' final records.
+
+See also: [agents.md](agents.md), [conversations.md](conversations.md), [evaluation.md](evaluation.md)

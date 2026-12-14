@@ -334,3 +334,5 @@ Every field of a version has a runtime effect. `Agent\VersionTurnMapper` maps a 
 - **The forcing instructions stay English.** The closing instructions the modes `tool_choice` and `fallback` append to the system prompt (`ForcedClose::INSTRUCTION`, `ForcedClose::TURN_LIMIT_INSTRUCTION`) are not templated.
 - **Rules see the user input only.** A rule cannot look at the history or at the retrieved context, and keywords use simple case folding (`ß` and `SS` stay different). A regular expression is bounded by the runtime's PCRE limits, not by a timeout.
 - **Stale references.** A version keeps the references it was published with; nothing re-checks them until a turn uses them. Then the turn (or the agent chat) answers 422 with the path of the reference, and the conversation stays unusable until the referenced object exists again: its version cannot be replaced.
+
+See also: [agent-rules-and-gates.md](agent-rules-and-gates.md), [openai-compatible-api.md](openai-compatible-api.md), [conversations.md](conversations.md), [evaluation.md](evaluation.md)

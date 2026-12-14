@@ -6,6 +6,8 @@
 
 ## Testing
 
+The repository ships no Docker Compose file: the suites run on a host or container with PHP 8.5 (`pdo_pgsql` or `pdo_mysql`, plus the extensions listed in [installation.md](installation.md#requirements)) and a database server reached through `DATABASE_URL`.
+
 The PHPUnit suites live in this repository (configuration `./phpunit.dist.xml`, PHPUnit 12 or 13):
 
 - `unit` (`./tests/Unit`): no kernel, no database.
@@ -46,3 +48,5 @@ SCHEMA_NEW_DATABASE_URL='postgresql://app:app@127.0.0.1:5432/neuron_schema_new?s
 Both databases must exist and be empty; the script refuses to run otherwise.
 
 No test contacts a model server or an MCP server. CI is the GitHub Action `./.github/workflows/tests.yml` (PHP 8.5 with `pdo_pgsql` and `pdo_mysql`). It runs both suites in three forms: with dmstr/neuron-pgvector-store on PostgreSQL with pgvector (`pgvector/pgvector:0.8.6-pg16`), with the package removed on PostgreSQL without the extension (`postgres:16`, group `knowledge-base` excluded), and with the package removed on MySQL 8.4 (`mysql:8.4.11`, groups `knowledge-base` and `postgresql` excluded). The form with the store also runs the schema comparison against tag 0.2.0.
+
+See also: [test-seams.md](test-seams.md), [migrations.md](migrations.md), [databases.md](databases.md)

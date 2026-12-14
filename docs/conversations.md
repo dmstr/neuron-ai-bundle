@@ -327,3 +327,5 @@ Tests assert the choice through the fake provider: `Testing\RecordingFakeAIProvi
 - **Replay of a terminal turn on Ollama.** Ollama replays the tool results as `role: tool` messages without call ids (neuron-ai's Ollama mapper).
 - **Terminal markers in the payload.** `providerPayload` (`part: "terminal"`, the `tool` name and call id) is invisible without `neuronai:conversation:read_payload`; the readable markers of a terminal turn are the `closeReason` of the final record and its `tool_call` record.
 - **The Ollama fallback is best effort.** Without tools and with the closing instruction the model can only answer with text, never with a call of a terminal tool; how well a local model follows the instruction is not guaranteed.
+
+See also: [anonymous-and-public-access.md](anonymous-and-public-access.md), [agents.md](agents.md), [permissions.md](permissions.md), [architecture.md](architecture.md)

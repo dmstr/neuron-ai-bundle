@@ -81,7 +81,7 @@ Audit entries (`dmstr_log_entries.username`) never contain a token. The public c
 ### Application wiring
 
 - Firewall: the api firewall lists `Dmstr\NeuronAiBundle\Security\CapabilityTokenAuthenticator` under `custom_authenticators` next to `jwt: ~`, with `entry_point: jwt` (two authenticators need an explicit entry point).
-- Access control: `{ path: ^/api/conversations/anonymous$, methods: [POST], roles: PUBLIC_ACCESS }` before the conversation row, and `^/api/(conversations|messages)` requires `IS_AUTHENTICATED_FULLY` like every other path; the operations check their own permissions, which the token principal does not hold.
+- Access control: `{ path: ^/api/conversations/anonymous$, methods: [POST], roles: PUBLIC_ACCESS }` before the conversation row (for [public agents](#public-agents) also their two public routes), and `^/api/(conversations|messages)` requires `IS_AUTHENTICATED_FULLY` like every other path; the operations check their own permissions, which the token principal does not hold.
 - JWT extractor: with LexikJWTAuthenticationBundle the bundle decorates `lexik_jwt_authentication.extractor.chain_extractor` (`Security\JwtTokenExtractorDecorator`), so Lexik treats `anon_` values as "no token" instead of answering them with its own 401. Lexik is optional; without it the decoration is dropped.
 - Policy alias, `anonymous.address_hash_key` from an env var, a shared cache pool for the counters, `cache.app` and `lock.factory` on shared stores, and a worker consuming `scheduler_neuron`.
 
@@ -97,3 +97,49 @@ Audit entries (`dmstr_log_entries.username`) never contain a token. The public c
 - The token budget is soft by one turn (checked before a turn, counted after it).
 - Only input and output tokens are budgeted: cached input tokens (reported by Anthropic outside `input_tokens`) and reasoning tokens a provider reports separately are not.
 - Format-suffixed path variants of the public route (`/conversations/anonymous.jsonld`) are not public: the access-control row matches the plain path only, so they answer 401.
+
+## Public agents
+
+Since 0.4.0 an agent can be switched to public: visitors chat with it by its slug, without credentials and without the operator releasing it in the access policy. A public conversation is an anonymous conversation (`anonymous` true, owner `anon:<id>`, capability token) with `origin` `public`, pinned to the agent's current published version; everything in [Anonymous access](#anonymous-access) applies unless this section says otherwise.
+
+### Agent fields
+
+| Field | Default | Meaning |
+|---|---|---|
+| `publicAccess` | `false` | the agent answers on the public routes; off for every agent that existed before the migration `Version20261202120000` |
+| `publicCallsPerAddressAndHour` | null | calls per client address and hour to this agent (starts, turns and share reads together); null takes `publicCallsPerAddressAndHour` of the access policy, and when that is null too nothing is counted |
+| `publicMcpTools` | `false` | turns of public conversations offer the version's MCP tools; tools of restricted connections (`restricted: true` or `auth_type: client_credentials`) are never offered |
+
+The collections of the version are searched in public conversations, so switch `publicAccess` on only for an agent whose collections are public content.
+
+### Starting a conversation
+
+`POST /api/public/agents/{slug}/conversations` (operation `conversation_public_agent`) takes no credentials. The body is optional: `{"language": "<tag>"}` picks one of the agent's `languages` (422 otherwise), without it the agent's default language applies; every other property is ignored. The response (201) is `{"conversation": {…}, "token": "anon_…", "share": "sh_…"}`; turns, stream, resume, cancel, read and delete use the token on the anonymous routes above.
+
+| Status | When |
+|---|---|
+| 404 | the slug does not match `^[a-z0-9][a-z0-9-]*$`, or the agent is unknown, disabled, unpublished or not public; nothing is stored |
+| 400 | the body is not a JSON object, `language` is not a non-empty string, or the client address of the request is unknown |
+| 429 | the call limit of the address for this agent is used up (`Retry-After`) |
+| 503 | the application has no alias for `Anonymous\AnonymousAccessPolicyInterface` |
+
+The access policy still supplies the retention, the turn and token limits and the deletion delay; `publicCallsPerAddressAndHour` replaces its creation limit. The creation limit `creationsPerAddressAndHour` (and its value 0, which disables anonymous creation) is not checked for public agents.
+
+### Turns and the call limit
+
+Each turn of a public conversation counts as one call of the address that started the conversation, in the same sliding hour as the starts. A turn on an agent that has since been disabled or switched to private answers 403 (`This agent is no longer public.`). The stream of every anonymous conversation, public or not, carries only the events and keys a visitor needs (allowlist since 0.4.0), and capability-token callers see the public fields of conversations and messages only.
+
+### Share report
+
+The start response carries a share id `sh_<conversation id>.<mac>`, the mac being HMAC-SHA256 over `share:<id>` under `dmstr_neuron_ai.anonymous.address_hash_key` (base64url, 43 characters). Nothing is stored: changing the key invalidates every share id, and an empty key makes start and report fail.
+
+`GET /api/public/shares/{share}` (route `dmstr_neuron_ai_public_share`, no credentials) returns the latest complete answer of the conversation, `{"language": "…", "answer": {"content": "…", "structured": …}}`, with `Cache-Control: no-store`. `?kind=<value>` takes the latest answer whose `structured.kind` equals the value. Questions, sources, tools and usage are never shown. 404 for an invalid share, a conversation that is gone or not public, an agent that is no longer enabled and public, and when no answer matches. When a call limit applies, each read counts as a call of the requesting address on it.
+
+### Application wiring for public agents
+
+- The migration `Version20261202120000` (0.4.0).
+- Access control rows before the catch-all, for example `{ path: ^/api/public/agents/[^/]+/conversations$, methods: [POST], roles: PUBLIC_ACCESS }` and `{ path: ^/api/public/shares/[^/]+$, methods: [GET], roles: PUBLIC_ACCESS }`.
+- The import of the bundle's routes (`config/routes.php`), which contains the share route, see [Installation](installation.md#steps).
+- `anonymous.address_hash_key` set, the access policy aliased, and the shared cache pool of the rate limiter as for anonymous conversations.
+
+See also: [conversations.md](conversations.md), [agents.md](agents.md), [permissions.md](permissions.md), [configuration.md](configuration.md)

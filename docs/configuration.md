@@ -4,6 +4,8 @@
 
 [Documentation index](README.md) · [Package README](../README.md)
 
+Configuration root `dmstr_neuron_ai`. Every key is optional; the block shows the defaults, except `anonymous.address_hash_key`, whose default is `''` and which the example reads from an env var.
+
 ```yaml
 dmstr_neuron_ai:
     embeddings:
@@ -89,5 +91,27 @@ The bundle exposes these container parameters:
 | `dmstr_neuron_ai.anonymous.address_hash_key`, `.anonymous.rate_limiter_cache_pool`, `.anonymous.purge_interval` | string |
 | `dmstr_neuron_ai.agent_previews.purge_interval` | string |
 | `dmstr_neuron_ai.artifacts.root` | string |
+| `dmstr_neuron_ai.openai_compatible.owned_by` | string |
 
 The model map is not a parameter; read it through the `Embeddings\EmbeddingModelRegistry` service (`get($name)`, `has($name)`, `names()`, `all()`, `findEquivalent($catalogueName)`, `forEntry($entry)`).
+
+## Environment variables
+
+The bundle reads no environment variable itself. A host typically supplies two secrets through env placeholders:
+
+| Variable (name is the host's choice) | Used as | Needed for |
+|---|---|---|
+| `ANONYMOUS_ADDRESS_HASH_KEY` | `dmstr_neuron_ai.anonymous.address_hash_key` | the HMAC over client addresses and the signature of share ids; empty refuses anonymous creation and public shares |
+| `CREDENTIALS_ENCRYPTION_KEY` | `dmstr_api_platform_utils.credential_encryption.key` (dmstr/api-platform-utils-bundle) | the encrypted secrets of provider and MCP connections, see [Connection secrets and encryption](provider-connections.md#connection-secrets-and-encryption) |
+
+## Prepended configuration
+
+The bundle prepends, so the host configures none of them: the Doctrine ORM mapping of `src/Entity` (alias `DmstrNeuronAi`), the migrations path (namespace `Dmstr\NeuronAiBundle\Migrations`), the validation mapping `config/validator/ApiConfiguration.xml` and the cache pool `cache.neuron_provider_tokens` (adapter `cache.app`). It does not touch `api_platform.mapping.paths`, see [Installation](installation.md#steps).
+
+## Messenger and scheduler
+
+- The transport `scheduler_neuron` (schedule `neuron`) carries the purges of anonymous conversations and agent previews; a worker of the application must consume it, see [Retention and purge](anonymous-and-public-access.md#retention-and-purge).
+- Background jobs (reindex, evaluation runs and judge evaluations, conversation replays, catalogue scans) run on the job queue of [dmstr/symfony-job-queue-bundle](https://github.com/dmstr/symfony-job-queue-bundle); a worker consumes its transport (`async` in the examples), see [Evaluation application wiring](evaluation.md#evaluation-application-wiring).
+- `cache.app` and `lock.factory` must be shared by all PHP processes (for example Redis), see [Installation](installation.md#requirements).
+
+See also: [installation.md](installation.md), [permissions.md](permissions.md), [knowledge-base.md](knowledge-base.md)

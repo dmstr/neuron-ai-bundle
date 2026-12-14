@@ -30,3 +30,5 @@ curl https://<host>/api/v1/chat/completions \
 **Streaming.** `stream: true` sends the finished answer as `chat.completion.chunk` events: the content, a closing chunk with `finish_reason`, `usage`, `sources` and `follow_up_questions`, then `data: [DONE]`. The turn itself is not streamed token by token, so the first byte comes when the answer is complete.
 
 **Errors** are OpenAI error objects `{"error": {"message", "type", "param", "code"}}`: 400 for an invalid or unsupported request (`code` `unsupported_parameter` or `response_format_mismatch`), 404 `model_not_found` for an unknown, disabled or unpublished agent (none of them is listed in `/v1/models`), 403 without the permission, 422 from the turn (stale reference), 500 `server_error` with a generic message when the turn fails (e.g. `maxTokens` reached before an answer; the cause is logged). A missing or invalid token is answered by the firewall before the controller, in its own format (401).
+
+See also: [agents.md](agents.md), [configuration.md](configuration.md), [permissions.md](permissions.md)

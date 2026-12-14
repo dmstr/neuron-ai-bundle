@@ -102,3 +102,5 @@ Rules:
 7. Exact duplicate bodies within one document are dropped, the first occurrence wins, and the indexes are renumbered.
 
 Blank input yields no chunks. A document of heading lines only yields a chunk whose body is the heading lines. An `ExtractedDocument` is chunked as the text of all its sections; page and sheet provenance is not mapped onto chunks yet, but a sheet's name reaches its chunks as the breadcrumb through the sheet heading.
+
+See also: [knowledge-base.md](knowledge-base.md), [test-seams.md](test-seams.md)

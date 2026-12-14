@@ -203,3 +203,5 @@ The keys a type schema marks with `"writeOnly": true` are secrets: `mcp` `token`
 - code that reads a secret from the entity decrypts with `ConfigSecrets::decrypt()` and never uses `getConfigJson()` directly for it (`McpToolFactory`, `McpToolScanner`, the services of other connection types such as dmstr/firecrawl-bundle, `ProviderFactory`, the model listers); health clients get the decrypted configuration from the bundle.
 
 The key is `dmstr_api_platform_utils.credential_encryption.key: '%env(base64:CREDENTIALS_ENCRYPTION_KEY)%'`, 32 random bytes in base64 (for example `base64_encode(sodium_crypto_secretbox_keygen())`). Without a usable key, writing or using a secret fails with `SecretEncryptionException`. Tests may use a fixed, publicly known test key (`when@test`, for example `Testing\ConfigSecretsFixture::INSECURE_TEST_KEY`) that must never protect real credentials. Changing or losing the key makes every stored secret unreadable; existing clear-text rows are encrypted with `app:api-configuration:encrypt-secrets` (`--dry-run` first).
+
+See also: [mcp.md](mcp.md), [configuration.md](configuration.md), [console-commands.md](console-commands.md)

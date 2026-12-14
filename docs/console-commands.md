@@ -14,3 +14,5 @@
 | `neuron:anonymous:purge` | close and delete anonymous conversations, see [Retention and purge](anonymous-and-public-access.md#retention-and-purge) |
 | `neuron:agent:previews:purge` | delete agent previews past their retention, see [Preview versions](agents.md#preview-versions) |
 | `neuron:eval:questions:import` | import evaluation questions, see [Importing questions](evaluation.md#importing-questions) |
+
+See also: [provider-connections.md](provider-connections.md), [mcp.md](mcp.md), [knowledge-base.md](knowledge-base.md), [anonymous-and-public-access.md](anonymous-and-public-access.md)

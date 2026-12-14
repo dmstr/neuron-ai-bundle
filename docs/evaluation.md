@@ -297,3 +297,5 @@ Feedback rated down is a backlog, like the judge's [suggestions](#the-judge): `P
 
 - **The key is the user identifier.** A user counts across all conversations; a capability token counts as its `anon:<id>`, so every new anonymous conversation starts with a fresh budget.
 - **Feedback is not editable.** A submission cannot be corrected or withdrawn through the API; it goes with its conversation. Only its review status and note change.
+
+See also: [agents.md](agents.md), [permissions.md](permissions.md), [conversations.md](conversations.md)

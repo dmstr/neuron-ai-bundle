@@ -70,3 +70,5 @@ static::getContainer()->get(FakeMcpTransportFactory::class)
 // ... start a run, run its job, evaluate a result
 self::assertContains('[judge:pass]', $factory->getChatProvider()->getFixtureHits());
 ```
+
+See also: [development.md](development.md), [provider-connections.md](provider-connections.md), [mcp.md](mcp.md)
