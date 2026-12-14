@@ -43,7 +43,7 @@ final readonly class AgentRunOptions
      * @param int|null             $maxToolCalls request bound; may only lower the resolved limit
      * @param bool                 $rules        whether the version's pre-answer rules run on the last user message
      * @param bool                 $gates        whether the version's answer gates run ({@see ChatService::chatConfigured()})
-     * @param ToolArgumentGuard|null $toolGuard  checks one argument of every tool call of the run; null = no guard
+     * @param ToolArgumentGuard|null $toolGuard  checks the mapped (and any additional) arguments of every tool call of the run, optionally with an input rewriter; null = no guard
      * @param string|null          $systemBlock  an additional system block of this run, sent verbatim; null or blank = none
      */
     public function __construct(

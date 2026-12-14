@@ -1526,7 +1526,7 @@ The entries, each one step further down:
 | `maxToolCalls` | null | request bound; may only lower the resolved tool-call bound |
 | `rules` | true | evaluate the version's pre-answer rules on the last user message |
 | `gates` | true | run the version's answer gates |
-| `toolGuard` | null | a `Chat\ToolArgumentGuard` that checks one argument of every tool call of the run (see [Tool argument guard](#tool-argument-guard)); null runs the tools unchanged |
+| `toolGuard` | null | a `Chat\ToolArgumentGuard` that checks the mapped argument, and optionally further arguments, of every tool call of the run and may hand the inputs to a rewriter (see [Tool argument guard](#tool-argument-guard)); null runs the tools unchanged |
 | `systemBlock` | null | an additional system block of this run, sent verbatim (see [Per-run system block](#per-run-system-block)); null or a string that is empty after `trim()` sends none |
 
 ```php
@@ -1560,7 +1560,7 @@ The block reaches only the answer call: a pre-answer rule that answers or refuse
 
 ### Tool argument guard
 
-`Chat\ToolArgumentGuard` is an optional per-run check on one argument of every tool call, for a tool server whose credentials see more tenants than the caller: a connection with a service account can reach every project the account can, while one run should only touch the projects it was started for. The caller names, per tool, the one argument that identifies the tenant or project of a call, and the values the run may use. With the guard as `AgentRunOptions::$toolGuard`, the runner replaces every tool of the run by a `Chat\GuardedTool` (on a copy of the configuration, `TurnConfiguration::withTools()`), which asks the guard before the wrapped tool runs. `agent_chat`, the OpenAI-compatible API and the judge run without a guard; it is meant for callers of the runner that know the allowed values.
+`Chat\ToolArgumentGuard` is an optional per-run check on the mapped argument, and optionally further arguments, of every tool call, for a tool server whose credentials see more tenants than the caller: a connection with a service account can reach every project the account can, while one run should only touch the projects it was started for. The caller names, per tool, the argument that identifies the tenant or project of a call (optionally further ones, such as a target project), and the values the run may use. With the guard as `AgentRunOptions::$toolGuard`, the runner replaces every tool of the run by a `Chat\GuardedTool` (on a copy of the configuration, `TurnConfiguration::withTools()`), which asks the guard before the wrapped tool runs. `agent_chat`, the OpenAI-compatible API and the judge run without a guard; it is meant for callers of the runner that know the allowed values.
 
 ```php
 use Dmstr\NeuronAiBundle\Chat\AgentRunOptions;
@@ -1634,7 +1634,7 @@ $guard = new ToolArgumentGuard($arguments, $allowed, $additionalArguments, new T
 
 The new refusal reasons are `Tool "<name>" is refused: the rewritten input adds or removes arguments.`, `Tool "<name>" is refused: the rewritten input changes the argument "<argument>".` and `Tool "<name>" is refused: the rewritten input changes the type of the argument "<argument>".`, next to the two generic ones above. Like every refusal of the guard, they are silent for the host: nothing is thrown or logged, the run goes on, and the refusal is visible only to the model, as the tool error of that call. Without additional arguments and without a rewriter the guard behaves as in 0.6.0.
 
-**Not an access layer for connections or collections.** The guard is unrelated to [restricted connections](#configuration-schema) (`Mcp\McpConnectionRestriction`, permission `neuronai:mcp_connection:use_restricted`) and to retrieval scopes (`Agent\RetrievalScope`, the [scope](#scope) of the RAG tools with `Mcp\Server\CollectionScopeResolver`): it neither decides which connections or collections a version may use nor changes them, it only checks one argument of the calls of one run. The other arguments of a call and the tool's result remain the server's business.
+**Not an access layer for connections or collections.** The guard is unrelated to [restricted connections](#configuration-schema) (`Mcp\McpConnectionRestriction`, permission `neuronai:mcp_connection:use_restricted`) and to retrieval scopes (`Agent\RetrievalScope`, the [scope](#scope) of the RAG tools with `Mcp\Server\CollectionScopeResolver`): it neither decides which connections or collections a version may use nor changes them, it only checks the guarded arguments of the calls of one run (with a rewriter, it may also have the inputs of a call rewritten). The other arguments of a call and the tool's result remain the server's business.
 
 ### OpenAI-compatible chat API
 
