@@ -1,6 +1,6 @@
 {
     "name": "dmstr/neuron-ai-bundle",
-    "description": "Symfony bundle integrating the Neuron AI framework: provider factory (Anthropic/Ollama), a chat service, MCP servers as an `mcp` connection type of dmstr/api-configuration-bundle and an optional knowledge base (embeddings, pgvector store wiring) with dmstr/neuron-pgvector-store.",
+    "description": "Neuron AI for Symfony and API Platform: Ollama and Anthropic provider connections with a model catalogue, MCP connections with a tool catalogue, persisted and streamed conversations, versioned agents with rules and answer gates, anonymous and public chats, evaluation and feedback, an OpenAI-compatible chat API and an optional pgvector knowledge base.",
     "type": "symfony-bundle",
     "license": "MIT",
     "keywords": [
