@@ -4,6 +4,13 @@
 
 All notable changes to this bundle. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/) and come from the Git tags.
 
+## [0.7.1] - 2026-12-15
+
+### Changed
+
+- Requires `dmstr/openapi-json-schema-bundle` `^0.7.0`; `^0.6` is no longer allowed. It installs only next to the releases of `dmstr/api-configuration-bundle` and `dmstr/symfony-job-queue-bundle` that allow 0.7 as well. Where the bundle queues a job with an operation name (reindex, replay, evaluation, scans), input that violates the schema is rejected by `dmstr/symfony-job-queue-bundle` with the dependency's `InputValidationException` instead of Symfony's `UnprocessableEntityHttpException`; status code (422) and message are unchanged.
+- Development: `dmstr/mcp-endpoint-bundle` is required as `^0.2.1` instead of `^0.1.1` (`require-dev`), the first release that allows `dmstr/openapi-json-schema-bundle` 0.7; the knowledge MCP tools are tested against it.
+
 ## [0.7.0] - 2026-12-14
 
 No action is needed on upgrade: no migration, no configuration change. A `Chat\ToolArgumentGuard` built without the two new constructor arguments decides exactly as in 0.6.0, and runs without a guard are unchanged.
