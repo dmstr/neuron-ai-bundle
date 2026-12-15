@@ -113,8 +113,15 @@ jobs:
       # Once per workflow run, in the form with the store; it runs even
       # when the tests above failed. The checkout of 0.2.0 gets its own
       # worktree and vendor, see tests/Migration/schema-equality.sh.
+      # Every neuron-core/neuron-ai release 0.2.0 allows carries security
+      # advisories, so Composer's advisory blocking is switched off for
+      # this install only: the old checkout only runs its migrations
+      # against an empty database for the schema comparison, never the
+      # agent code the advisories concern.
       - name: Check out and install 0.2.0
         if: ${{ !cancelled() && matrix.store == 'installed' }}
+        env:
+          COMPOSER_POLICY_ADVISORIES_BLOCK: 0
         run: |
           git fetch --no-tags --depth=1 origin \
             +refs/tags/0.2.0:refs/tags/0.2.0
