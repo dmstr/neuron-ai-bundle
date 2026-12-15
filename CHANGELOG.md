@@ -11,6 +11,13 @@ No action is needed on upgrade: no migration, no configuration change. A `Chat\T
 ### Added
 - Allowed argument names per tool for the tool argument guard: `new ToolArgumentGuard($arguments, $allowed, $additionalArguments, $rewriter, $allowedArguments)` (new optional fifth constructor argument, default `[]`, exposed as `$allowedArguments`) maps a tool to the complete list of argument names its calls may carry. A call of such a tool with any other key in its inputs, also one the tool's schema does not declare, is refused by name only (a value `null`, `false`, `[]` or `0` counts as sent; a numeric JSON key is compared as its string). The check runs after the tool's entry in the map and before its project arguments, so a call refused by name never reaches the rewriter, and the guard checks the names again on a re-bound rewrite. The tool error names the argument only when it matches `[A-Za-z0-9_.-]` and has at most 64 characters (`Tool "<name>" is refused: the argument "<argument>" is not accepted in this run.`), otherwise `Tool "<name>" is refused: one of its arguments is not accepted in this run.`; never a value. The constructor rejects a list for a tool without a mapped argument, a list without the tool's mapped or additional arguments, empty or non-string names and a value that is not a list. A tool without a list, and the checks of the project arguments, are unchanged.
 
+## [0.7.1] - 2026-12-15
+
+### Changed
+
+- Requires `dmstr/openapi-json-schema-bundle` `^0.7.0`; `^0.6` is no longer allowed. It installs only next to the releases of `dmstr/api-configuration-bundle` and `dmstr/symfony-job-queue-bundle` that allow 0.7 as well. Where the bundle queues a job with an operation name (reindex, replay, evaluation, scans), input that violates the schema is rejected by `dmstr/symfony-job-queue-bundle` with the dependency's `InputValidationException` instead of Symfony's `UnprocessableEntityHttpException`; status code (422) and message are unchanged.
+- Development: `dmstr/mcp-endpoint-bundle` is required as `^0.2.1` instead of `^0.1.1` (`require-dev`), the first release that allows `dmstr/openapi-json-schema-bundle` 0.7; the knowledge MCP tools are tested against it.
+
 ## [0.7.0] - 2026-12-14
 
 No action is needed on upgrade: no migration, no configuration change. A `Chat\ToolArgumentGuard` built without the two new constructor arguments decides exactly as in 0.6.0, and runs without a guard are unchanged.
