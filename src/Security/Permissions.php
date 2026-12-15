@@ -10,9 +10,9 @@ namespace Dmstr\NeuronAiBundle\Security;
  * The permissions the bundle checks, all of the form
  * `neuronai:<resource>:<action>`. The bundle names no role: it registers
  * the permissions under the container tag `za7_core.permission` (see
- * `config/services/security.php`) and the application maps them to roles in
- * `za7_core.permissions`. A permission without a map entry is granted to
- * nobody.
+ * `config/services/security.php`) and the application's voter decides them
+ * (for example by a role map such as `za7_core.permissions`). A permission
+ * no voter grants is denied.
  *
  * The three `*_OWN` attributes are different: they are not registered and
  * not mapped, {@see ConversationVoter} decides them from the owner of the

@@ -25,9 +25,10 @@ return static function (ContainerConfigurator $container): void {
     $services = $container->services();
 
     // The permissions the bundle checks, offered under the tag
-    // za7_core.permission (inert without za7-core). The application maps
-    // them to roles in za7_core.permissions; the carrier is the constants
-    // class, which is never instantiated.
+    // za7_core.permission (inert without a voter that collects the tag).
+    // The application's voter decides them (for example by a role map such
+    // as za7_core.permissions); the carrier is the constants class, which is
+    // never instantiated.
     $carrier = $services->set(Permissions::class);
     foreach (Permissions::REGISTERED as $permission) {
         $carrier->tag('za7_core.permission', ['permission' => $permission]);

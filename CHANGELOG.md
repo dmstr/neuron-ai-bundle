@@ -4,6 +4,18 @@
 
 All notable changes to this bundle. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/) and come from the Git tags.
 
+## [Unreleased]
+
+### Changed
+
+- README restructured into Introduction, Installation, Configuration, Usage and Features; the sections moved to `docs/` by feature (installation, databases, configuration, permissions, provider connections, MCP, knowledge base, conversations, anonymous and public access, agents, rules and gates, OpenAI-compatible API, evaluation, artifacts, document extraction, test seams, console commands, migrations, development), with a new `docs/architecture.md` and `docs/upgrading.md`.
+- The permission contract is described without depending on a specific platform: `docs/permissions.md` explains the `za7_core.permission` tag and shows a minimal voter that leaves the owner attributes to `Security\ConversationVoter`.
+- The package description names the whole feature set.
+
+### Fixed
+
+- Documentation: public agents and the share report (since 0.4.0) are documented, including the access control rows they need; the migration count is 39 (`Version20261202120000` was missing); the route import names the share route; the container parameter `dmstr_neuron_ai.openai_compatible.owned_by` is listed; the PHP extensions required through `phpoffice/phpspreadsheet` are named.
+
 ## [0.8.0] - 2026-12-15
 
 No action is needed on upgrade: no migration, no configuration change. A `Chat\ToolArgumentGuard` built without the new constructor argument decides exactly as in 0.7.0, and runs without a guard are unchanged.
@@ -151,7 +163,12 @@ Initial public release.
 - `symfony/lock` is required (no longer optional): the creation limit of anonymous conversations, the artifact quota and the `neuron` schedule use `lock.factory`.
 - Suggested: `phpunit/phpunit` for the test helpers in `src/Testing/`, `dmstr/mcp-endpoint-bundle` for the RAG tools, `lexik/jwt-authentication-bundle` for JWT authentication next to capability tokens.
 
-[Unreleased]: https://github.com/dmstr/neuron-ai-bundle/compare/0.4.0...HEAD
+[Unreleased]: https://github.com/dmstr/neuron-ai-bundle/compare/0.8.0...HEAD
+[0.8.0]: https://github.com/dmstr/neuron-ai-bundle/compare/0.7.1...0.8.0
+[0.7.1]: https://github.com/dmstr/neuron-ai-bundle/compare/0.7.0...0.7.1
+[0.7.0]: https://github.com/dmstr/neuron-ai-bundle/compare/0.6.0...0.7.0
+[0.6.0]: https://github.com/dmstr/neuron-ai-bundle/compare/0.5.0...0.6.0
+[0.5.0]: https://github.com/dmstr/neuron-ai-bundle/compare/0.4.0...0.5.0
 [0.4.0]: https://github.com/dmstr/neuron-ai-bundle/compare/0.3.2...0.4.0
 [0.3.2]: https://github.com/dmstr/neuron-ai-bundle/compare/0.3.1...0.3.2
 [0.3.1]: https://github.com/dmstr/neuron-ai-bundle/compare/0.3.0...0.3.1

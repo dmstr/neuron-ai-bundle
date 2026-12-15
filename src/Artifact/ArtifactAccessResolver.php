@@ -42,8 +42,8 @@ use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
  *    missing or read-only root, symlinked folder).
  *
  * `writable` is decided here once, from the token of the request, with the
- * permission `neuronai:artifact:write` (mapped to roles in the
- * application's `za7_core.permissions`); a streamed turn
+ * permission `neuronai:artifact:write` (decided by the application's
+ * voter); a streamed turn
  * runs its tools after the request has been answered, so the decision can
  * never wait for the call (the rule of {@see \Dmstr\NeuronAiBundle\Mcp\McpToolFactory}).
  * Without the permission the read tools stay and a warning says that the

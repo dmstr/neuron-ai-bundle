@@ -16,8 +16,9 @@ use Symfony\Component\Security\Core\Authorization\Voter\Voter;
  * (`neuronai:conversation:read_own`, `turn_own` and `delete_own`): granted
  * when the conversation's `ownerSubject` equals the user identifier of the
  * token, denied otherwise. The permissions of other holders (`read_any`,
- * `delete_any`, `read_eval`) are mapped to roles in `za7_core.permissions`
- * and decided by the core voter; {@see ConversationSecurity} links both.
+ * `delete_any`, `read_eval`) are decided by the application's voter (for
+ * example by a role map such as `za7_core.permissions`);
+ * {@see ConversationSecurity} links both.
  *
  * Fails closed and never throws: no user, an empty identifier or a `null`
  * subject deny. The Hydra operation filter evaluates item security
