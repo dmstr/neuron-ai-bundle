@@ -115,7 +115,7 @@ curl -X POST https://example.com/api/agents/<id>/chat \
 - MCP servers as the `mcp` connection type, with a tool catalogue and RAG tools over MCP ([docs/mcp.md](docs/mcp.md))
 - Persisted conversations with a bounded tool loop, terminal tools, structured outputs, streaming, resume and cancel ([docs/conversations.md](docs/conversations.md))
 - Anonymous conversations with a capability token, limits and a scheduled purge; public agents by slug with share reports ([docs/anonymous-and-public-access.md](docs/anonymous-and-public-access.md))
-- Versioned agents with publish, rollback, previews, an agent runner and a tool argument guard ([docs/agents.md](docs/agents.md))
+- Versioned agents with publish, rollback, previews, an agent runner and a tool argument guard with allowed values and argument names per tool ([docs/agents.md](docs/agents.md))
 - Pre-answer rules, output templates and answer gates per agent version ([docs/agent-rules-and-gates.md](docs/agent-rules-and-gates.md))
 - OpenAI-compatible chat API on the published agents ([docs/openai-compatible-api.md](docs/openai-compatible-api.md))
 - Evaluation of agent versions with batch runs, an AI judge, human ratings, comparison and replay; feedback ([docs/evaluation.md](docs/evaluation.md))

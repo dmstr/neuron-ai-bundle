@@ -4,7 +4,11 @@
 
 [Documentation index](README.md) · [Package README](../README.md)
 
-Steps for the releases that need action. All other changes, and the releases that need none (0.3.1, 0.3.2, 0.6.0, 0.7.0), are listed in the [CHANGELOG](../CHANGELOG.md).
+Steps for the releases that need action. All other changes, and the releases that need none (0.3.1, 0.3.2, 0.6.0, 0.7.0, 0.8.0), are listed in the [CHANGELOG](../CHANGELOG.md).
+
+## 0.7.0 to 0.7.1
+
+`dmstr/openapi-json-schema-bundle` is raised to `^0.7.0`; it installs only next to the releases of `dmstr/api-configuration-bundle` and `dmstr/symfony-job-queue-bundle` that allow 0.7 as well, so a host that pins an older release of one of them stays on 0.7.0. Where the bundle queues a job with an operation name (reindex, replay, evaluation, scans), input that violates the schema is now rejected with the dependency's `InputValidationException` instead of Symfony's `UnprocessableEntityHttpException`; status code (422) and message are unchanged, so only a host that catches the exception class needs a change.
 
 ## 0.4.x to 0.5.0
 
