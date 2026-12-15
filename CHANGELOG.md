@@ -6,11 +6,18 @@ All notable changes to this bundle. The format follows [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-15
+
 ### Changed
 
+- `neuron-core/neuron-ai` `>=4.1.35 <4.2` (was `>=4.1.11 <4.1.17`). The start node that closes open turns (neuron-ai 4.1.17 and later) is adapted: `Conversation\TurnStartNode`, installed by `TurnAgent::entryNodes()`, keeps a history that ends in tool results (a turn a terminal tool ended) closed, so the provider sees the replayed terminal turn unchanged instead of an added "My previous response was interrupted before it was completed." Any other open turn is closed by upstream's rule.
 - README restructured into Introduction, Installation, Configuration, Usage and Features; the sections moved to `docs/` by feature (installation, databases, configuration, permissions, provider connections, MCP, knowledge base, conversations, anonymous and public access, agents, rules and gates, OpenAI-compatible API, evaluation, artifacts, document extraction, test seams, console commands, migrations, development), with a new `docs/architecture.md` and `docs/upgrading.md`.
 - The permission contract is described without depending on a specific platform: `docs/permissions.md` explains the `za7_core.permission` tag and shows a minimal voter that leaves the owner attributes to `Security\ConversationVoter`.
 - The package description names the whole feature set.
+
+### Security
+
+- Installable again with Composer's default advisory blocking: every `neuron-core/neuron-ai` release the former bound allowed carries PKSA-7sbw-27r2-rksy and PKSA-v9n6-t7d1-c4nb (`MySQLWriteTool`/`PGSQLWriteTool` run any SQL the model sends, fixed in 4.1.34). The bundle does not use these tools.
 
 ### Fixed
 

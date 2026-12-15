@@ -28,6 +28,7 @@ use Dmstr\NeuronAiBundle\Testing\FakeProviderFactory;
 use Dmstr\NeuronAiBundle\Testing\ProviderConnectionFixtures;
 use Dmstr\NeuronAiBundle\Testing\RecordingStreamSink;
 use Dmstr\NeuronAiBundle\Testing\ToolChoiceRequestRecord;
+use NeuronAI\Chat\Messages\AssistantMessage;
 use NeuronAI\Chat\Messages\ToolCallMessage;
 use NeuronAI\Chat\Messages\ToolResultMessage;
 use NeuronAI\Chat\Messages\UserMessage;
@@ -519,6 +520,27 @@ final class TurnRunnerTerminalTest extends TestCase
         self::assertSame('Neu', $result->answer);
         $sent = $this->requests()[0]->messages;
         self::assertSame([UserMessage::class, ToolCallMessage::class, ToolResultMessage::class, UserMessage::class], array_map(static fn (object $m): string => $m::class, $sent));
+    }
+
+    public function testHistoryWithAnOpenQuestionIsClosedByUpstream(): void
+    {
+        // Only a history ending in tool results counts as closed
+        // (TurnStartNode); an unanswered question at the tail is closed by
+        // neuron-ai's start node with its synthetic assistant message.
+        $this->factory->queueAnswer('Neu');
+
+        $result = $this->runner()->run(new TurnRequest(
+            provider: 'anthropic',
+            connection: ProviderConnectionFixtures::anthropic(),
+            model: FakeProviderFactory::ANTHROPIC_MODEL,
+            content: 'Weiter',
+            history: [new UserMessage('Frage')],
+        ));
+
+        self::assertFalse($result->isFailed());
+        $sent = $this->requests()[0]->messages;
+        self::assertSame([UserMessage::class, AssistantMessage::class, UserMessage::class], array_map(static fn (object $m): string => $m::class, $sent));
+        self::assertSame('My previous response was interrupted before it was completed.', $sent[1]->getContent());
     }
 
     public function testHistoryWithBrokenAlternationIsStillRejected(): void
