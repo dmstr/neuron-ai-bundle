@@ -56,6 +56,20 @@ use NeuronAI\Tools\ToolPropertyInterface;
  * the tool runs; {@see rewriteRefusal()} decides whether its result may be
  * used. The guard is asked again on the re-bound inputs.
  *
+ * Allowed argument names ({@see $allowedArguments}, optional): per mapped
+ * tool, the complete list of argument names a call may carry. A call of
+ * such a tool is refused when any key of its inputs, as the model sent it
+ * and whether the tool's schema declares it or not, is not on the list;
+ * by name only, so a key whose value is null, false, `[]` or 0 counts as
+ * sent. The names are checked right after the tool's entry in the map,
+ * before its project arguments, so a call refused here never reaches the
+ * rewriter; after a rewrite the guard (and with it this check) runs again.
+ * The refusal names the argument only when the name consists of
+ * `[A-Za-z0-9_.-]` and is at most 64 characters long, never its value. A
+ * tool without a list carries any names, as without this option.
+ *
+ *     new ToolArgumentGuard(['create_note' => 'project_id'], ['42'], [], null, ['create_note' => ['project_id', 'title']]);
+ *
  * This guard is unrelated to restricted MCP connections
  * ({@see \Dmstr\NeuronAiBundle\Mcp\McpConnectionRestriction}, permission
  * `neuronai:mcp_connection:use_restricted`) and to retrieval scopes
@@ -77,15 +91,19 @@ final readonly class ToolArgumentGuard
 
     public ?ToolInputRewriter $rewriter;
 
+    /** @var array<string, list<string>> tool name => complete list of the argument names a call may carry */
+    public array $allowedArguments;
+
     /**
      * @param array<string, string> $arguments tool name => name of the argument that identifies the tenant or project
      * @param list<int|string>      $allowed   the values the run may use; compared exactly, as strings
      * @param array<string, list<string>> $additionalArguments tool name => further argument names that identify a tenant or project; absent or null passes, any other value must be allowed
      * @param ToolInputRewriter|null $rewriter may rewrite the inputs of an allowed call before the tool runs; null = no rewrite
+     * @param array<string, list<string>> $allowedArguments tool name => complete list of the argument names a call may carry, including its mapped and additional arguments; a tool without a list carries any names
      *
-     * @throws \InvalidArgumentException for an empty tool or argument name, an allowed value that is neither int nor string, or an invalid entry of $additionalArguments
+     * @throws \InvalidArgumentException for an empty tool or argument name, an allowed value that is neither int nor string, or an invalid entry of $additionalArguments or $allowedArguments
      */
-    public function __construct(array $arguments, array $allowed, array $additionalArguments = [], ?ToolInputRewriter $rewriter = null)
+    public function __construct(array $arguments, array $allowed, array $additionalArguments = [], ?ToolInputRewriter $rewriter = null, array $allowedArguments = [])
     {
         foreach ($arguments as $tool => $argument) {
             if (!\is_string($tool) || '' === $tool || !\is_string($argument) || '' === $argument) {
@@ -118,24 +136,49 @@ final readonly class ToolArgumentGuard
             }
         }
 
+        foreach ($allowedArguments as $tool => $names) {
+            if (!\is_string($tool) || '' === $tool || !\array_key_exists($tool, $arguments)) {
+                throw new \InvalidArgumentException('The allowed arguments of the tool argument guard name only tools that have a mapped argument.');
+            }
+            if (!\is_array($names) || !array_is_list($names)) {
+                throw new \InvalidArgumentException(\sprintf('The allowed arguments of tool "%s" must be a list of argument names.', $tool));
+            }
+            foreach ($names as $name) {
+                if (!\is_string($name) || '' === $name) {
+                    throw new \InvalidArgumentException(\sprintf('The allowed arguments of tool "%s" must be non-empty argument names.', $tool));
+                }
+            }
+            foreach ([$arguments[$tool], ...($additionalArguments[$tool] ?? [])] as $guarded) {
+                if (!\in_array($guarded, $names, true)) {
+                    throw new \InvalidArgumentException(\sprintf('The allowed arguments of tool "%s" must contain its guarded argument "%s".', $tool, $guarded));
+                }
+            }
+        }
+
         $this->arguments = $arguments;
         $this->allowed = array_values(array_unique($values));
         $this->additionalArguments = $additionalArguments;
         $this->rewriter = $rewriter;
+        $this->allowedArguments = $allowedArguments;
     }
 
     /**
      * Why the call of $tool with $inputs is refused, or null when it may
      * run.
      *
-     * @param array<string, mixed> $inputs   the bound (cast) inputs of the call
-     * @param list<string>         $declared the property names the tool's schema declares
+     * @param array<array-key, mixed> $inputs   the bound (cast) inputs of the call, undeclared keys included
+     * @param list<string>            $declared the property names the tool's schema declares
      */
     public function refusal(string $tool, array $inputs, array $declared): ?string
     {
         $argument = $this->arguments[$tool] ?? null;
         if (null === $argument) {
             return \sprintf('Tool "%s" is refused: it is not available in this run.', $tool);
+        }
+
+        $refusal = $this->nameRefusal($tool, $inputs);
+        if (null !== $refusal) {
+            return $refusal;
         }
 
         $refusal = $this->argumentRefusal($tool, $argument, $inputs, $declared);
@@ -154,6 +197,36 @@ final readonly class ToolArgumentGuard
             if (null !== $refusal) {
                 return $refusal;
             }
+        }
+
+        return null;
+    }
+
+    /**
+     * Why the argument names of $inputs refuse the call of $tool, or null
+     * when they pass: with a list in {@see $allowedArguments}, every key
+     * must be on it, by name only (a numeric key, which PHP keeps as an
+     * int, as its string). The name is echoed only when it is short and
+     * plain, never the value.
+     *
+     * @param array<array-key, mixed> $inputs
+     */
+    private function nameRefusal(string $tool, array $inputs): ?string
+    {
+        $names = $this->allowedArguments[$tool] ?? null;
+        if (null === $names) {
+            return null;
+        }
+
+        foreach (array_keys($inputs) as $key) {
+            $name = (string) $key;
+            if (\in_array($name, $names, true)) {
+                continue;
+            }
+
+            return 1 === preg_match('/^[A-Za-z0-9_.-]{1,64}$/D', $name)
+                ? \sprintf('Tool "%s" is refused: the argument "%s" is not accepted in this run.', $tool, $name)
+                : \sprintf('Tool "%s" is refused: one of its arguments is not accepted in this run.', $tool);
         }
 
         return null;

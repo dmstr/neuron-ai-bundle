@@ -1581,7 +1581,7 @@ The decision is fail-closed:
 - Only an `int` or a `string` is a value; booleans, floats, arrays and objects are refused.
 - The value, as a string, must equal an allowed value exactly: no trimming, no case folding, no URL decoding. Which spellings are valid is entirely the allowed set (an allowed `42` matches int 42 and string `"42"`; `acme%2Fapp` or `Acme/App` only when listed). An empty set refuses every call.
 - The constructor throws `\InvalidArgumentException` for an empty tool or argument name and for an allowed value that is neither int nor string.
-- Optionally, further project arguments per tool and an input rewrite hook (below) extend the check; both are off by default.
+- Optionally, further project arguments per tool, an input rewrite hook and a list of allowed argument names per tool (below) extend the check; all three are off by default.
 
 A refused call never reaches the wrapped tool: an MCP tool neither connects (no handshake) nor sends `tools/call`. Its result is a tool error (`ToolOutput::error()`) with the reason, for example `Tool "list_issues" is refused: the value of the argument "project" is not allowed in this run.`, never a thrown exception; the reason does not echo the allowed values. The run goes on, so the model can answer without the data, and refused calls count against the tool-call bound like any other call; a refused call of a terminal tool does not end the turn. Every tool of the run is wrapped, MCP or not. A tool name the model invents that is not offered at all never becomes a tool of the run: the provider layer of neuron-ai rejects the response, and the turn fails with a `ProviderException` before any tool runs.
 
@@ -1632,7 +1632,29 @@ final class TitleRewriter implements ToolInputRewriter
 $guard = new ToolArgumentGuard($arguments, $allowed, $additionalArguments, new TitleRewriter());
 ```
 
-The new refusal reasons are `Tool "<name>" is refused: the rewritten input adds or removes arguments.`, `Tool "<name>" is refused: the rewritten input changes the argument "<argument>".` and `Tool "<name>" is refused: the rewritten input changes the type of the argument "<argument>".`, next to the two generic ones above. Like every refusal of the guard, they are silent for the host: nothing is thrown or logged, the run goes on, and the refusal is visible only to the model, as the tool error of that call. Without additional arguments and without a rewriter the guard behaves as in 0.6.0.
+The refusal reasons of the rewrite step are `Tool "<name>" is refused: the rewritten input adds or removes arguments.`, `Tool "<name>" is refused: the rewritten input changes the argument "<argument>".` and `Tool "<name>" is refused: the rewritten input changes the type of the argument "<argument>".`, next to the two generic ones above. Like every refusal of the guard, they are silent for the host: nothing is thrown or logged, the run goes on, and the refusal is visible only to the model, as the tool error of that call. Without additional arguments and without a rewriter the guard behaves as in 0.6.0.
+
+**Allowed argument names.** The optional fifth constructor argument (exposed as `$allowedArguments`) is a map tool name => the complete list of argument names a call of that tool may carry, for a caller that offers a tool (typically one that writes) only with certain arguments. The bundle knows nothing about what the names mean; it only compares them:
+
+- A call of a tool with a list is refused when any key of its inputs is not on the list: every key as the model sent it (what `getInputs()` of the bound tool yields), also a key the tool's schema does not declare. The check is by name only, so a key whose value is `null`, `false`, `[]` or `0` counts as sent and is refused when unlisted, although the framework or the MCP client would drop some of these values before the call. A numeric JSON key (`{"0": 1}`, an int key in PHP) is compared as its string and refused unless `"0"` is listed. Names are compared exactly, no case folding.
+- The names are checked right after the tool's entry in the map and before its project arguments, so a call refused by name never reaches the rewriter, and a call with an unlisted name is refused even when its input is also invalid for the tool. The rewriter cannot add a name either: its result must keep the key set, and a re-bound result is checked by the guard again, names included.
+- The refusal names the argument only when the name consists of the characters `A-Z`, `a-z`, `0-9`, `_`, `.` and `-` and is at most 64 characters long: `Tool "<name>" is refused: the argument "<argument>" is not accepted in this run.` Any other name (a newline, a control character, `@`, `/`, a quote, a longer or an empty name) gets `Tool "<name>" is refused: one of its arguments is not accepted in this run.`, because the name is written by the model and goes back to it verbatim. The value is never part of the message.
+- The project argument and the additional project arguments are checked exactly as before: a null or absent mapped argument is refused as missing, a null or absent additional argument passes. On the list, a null additional argument is a listed name and passes.
+- The constructor throws `\InvalidArgumentException` for a list of a tool that has no mapped argument, a list without the tool's mapped argument or one of its additional arguments, an empty or non-string name, and a value that is not a list of names.
+- A tool without a list carries any names, exactly as without this argument.
+
+```php
+$guard = new ToolArgumentGuard(
+    ['create_note' => 'project_id', 'move_issue' => 'project_id', 'get_issue' => 'project_id'],
+    ['1026'],
+    ['move_issue' => ['target_project_id']],
+    null,
+    [
+        'create_note' => ['project_id', 'title', 'labels'],             // tool name => every name a call may carry
+        'move_issue' => ['project_id', 'target_project_id', 'iid'],
+    ],                                                                     // get_issue: no list, any names
+);
+```
 
 **Not an access layer for connections or collections.** The guard is unrelated to [restricted connections](#configuration-schema) (`Mcp\McpConnectionRestriction`, permission `neuronai:mcp_connection:use_restricted`) and to retrieval scopes (`Agent\RetrievalScope`, the [scope](#scope) of the RAG tools with `Mcp\Server\CollectionScopeResolver`): it neither decides which connections or collections a version may use nor changes them, it only checks the guarded arguments of the calls of one run (with a rewriter, it may also have the inputs of a call rewritten). The other arguments of a call and the tool's result remain the server's business.
 
