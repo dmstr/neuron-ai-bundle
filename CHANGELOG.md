@@ -6,6 +6,8 @@ All notable changes to this bundle. The format follows [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-15
+
 ### Changed
 
 - `neuron-core/neuron-ai` `>=4.1.35 <4.2` (was `>=4.1.11 <4.1.17`). The start node that closes open turns (neuron-ai 4.1.17 and later) is adapted: `Conversation\TurnStartNode`, installed by `TurnAgent::entryNodes()`, keeps a history that ends in tool results (a turn a terminal tool ended) closed, so the provider sees the replayed terminal turn unchanged instead of an added "My previous response was interrupted before it was completed." Any other open turn is closed by upstream's rule.
