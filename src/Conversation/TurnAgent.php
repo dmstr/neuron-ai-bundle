@@ -13,6 +13,7 @@ use NeuronAI\Chat\History\HistoryTrimmer;
 use NeuronAI\Chat\History\HistoryTrimmerInterface;
 use NeuronAI\Chat\Messages\ToolResultMessage;
 use NeuronAI\Chat\Messages\UserMessage;
+use NeuronAI\Workflow\Node;
 
 /**
  * The agent of one turn ({@see TurnRunner}): upstream's agent whose
@@ -26,6 +27,18 @@ use NeuronAI\Chat\Messages\UserMessage;
  */
 class TurnAgent extends Agent
 {
+    /**
+     * Upstream's entry hook with {@see TurnStartNode}, which keeps a turn a
+     * terminal tool ended closed instead of answering it with upstream's
+     * synthetic "interrupted" message (neuron-ai 4.1.17 and later).
+     *
+     * @return Node[]
+     */
+    protected function entryNodes(): array
+    {
+        return [new TurnStartNode()];
+    }
+
     protected function resources(): AgentResources
     {
         $resources = parent::resources();

@@ -37,7 +37,7 @@
         "doctrine/persistence": "^3.1 || ^4.0",
         "gedmo/doctrine-extensions": "^3.20",
         "league/mime-type-detection": "^1.0",
-        "neuron-core/neuron-ai": ">=4.1.11 <4.1.17",
+        "neuron-core/neuron-ai": ">=4.1.35 <4.2",
         "opis/json-schema": "^2.6",
         "phpoffice/phpspreadsheet": "^5.10",
         "psr/clock": "^1.0",
