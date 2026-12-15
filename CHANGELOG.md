@@ -4,6 +4,13 @@
 
 All notable changes to this bundle. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/) and come from the Git tags.
 
+## [0.8.0] - 2026-12-15
+
+No action is needed on upgrade: no migration, no configuration change. A `Chat\ToolArgumentGuard` built without the new constructor argument decides exactly as in 0.7.0, and runs without a guard are unchanged.
+
+### Added
+- Allowed argument names per tool for the tool argument guard: `new ToolArgumentGuard($arguments, $allowed, $additionalArguments, $rewriter, $allowedArguments)` (new optional fifth constructor argument, default `[]`, exposed as `$allowedArguments`) maps a tool to the complete list of argument names its calls may carry. A call of such a tool with any other key in its inputs, also one the tool's schema does not declare, is refused by name only (a value `null`, `false`, `[]` or `0` counts as sent; a numeric JSON key is compared as its string). The check runs after the tool's entry in the map and before its project arguments, so a call refused by name never reaches the rewriter, and the guard checks the names again on a re-bound rewrite. The tool error names the argument only when it matches `[A-Za-z0-9_.-]` and has at most 64 characters (`Tool "<name>" is refused: the argument "<argument>" is not accepted in this run.`), otherwise `Tool "<name>" is refused: one of its arguments is not accepted in this run.`; never a value. The constructor rejects a list for a tool without a mapped argument, a list without the tool's mapped or additional arguments, empty or non-string names and a value that is not a list. A tool without a list, and the checks of the project arguments, are unchanged.
+
 ## [0.7.0] - 2026-12-14
 
 No action is needed on upgrade: no migration, no configuration change. A `Chat\ToolArgumentGuard` built without the two new constructor arguments decides exactly as in 0.6.0, and runs without a guard are unchanged.
