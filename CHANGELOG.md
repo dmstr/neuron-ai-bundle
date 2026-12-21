@@ -6,6 +6,10 @@ All notable changes to this bundle. The format follows [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Changed
+
+- Requires `dmstr/api-platform-utils-bundle` `^0.12.0` (was `^0.11`); the 0.11 line is no longer allowed. 0.12.0 adds the invalidation of the cached OpenAPI document and fixes the UUID lookups on PostgreSQL; nothing changes for this bundle with the default configuration.
+
 ## [0.8.1] - 2026-12-15
 
 ### Changed
