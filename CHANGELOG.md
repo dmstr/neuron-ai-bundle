@@ -4,7 +4,7 @@
 
 All notable changes to this bundle. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/) and come from the Git tags.
 
-## [Unreleased]
+## [0.9.0] - 2026-12-21
 
 ### Changed
 
@@ -174,7 +174,9 @@ Initial public release.
 - `symfony/lock` is required (no longer optional): the creation limit of anonymous conversations, the artifact quota and the `neuron` schedule use `lock.factory`.
 - Suggested: `phpunit/phpunit` for the test helpers in `src/Testing/`, `dmstr/mcp-endpoint-bundle` for the RAG tools, `lexik/jwt-authentication-bundle` for JWT authentication next to capability tokens.
 
-[Unreleased]: https://github.com/dmstr/neuron-ai-bundle/compare/0.8.0...HEAD
+[Unreleased]: https://github.com/dmstr/neuron-ai-bundle/compare/0.9.0...HEAD
+[0.9.0]: https://github.com/dmstr/neuron-ai-bundle/compare/0.8.1...0.9.0
+[0.8.1]: https://github.com/dmstr/neuron-ai-bundle/compare/0.8.0...0.8.1
 [0.8.0]: https://github.com/dmstr/neuron-ai-bundle/compare/0.7.1...0.8.0
 [0.7.1]: https://github.com/dmstr/neuron-ai-bundle/compare/0.7.0...0.7.1
 [0.7.0]: https://github.com/dmstr/neuron-ai-bundle/compare/0.6.0...0.7.0
